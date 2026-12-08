@@ -3,6 +3,7 @@ import { readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { validateFile } from "./validate.js";
 import { createProxy } from "./proxy.js";
 import { diffSessions, signature } from "./diff.js";
+import { runTest } from "./retest.js";
 import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
 import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
 
@@ -168,6 +169,52 @@ function diff(a: string, b: string): number {
   return 1;
 }
 
+async function testCmd(args: string[]): Promise<number> {
+  const file = args[0];
+  let target = "";
+  const o: any = { replace: [] as [string, string][] };
+  let keyEnv = "OPENAI_API_KEY";
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--target") target = args[++i] ?? "";
+    else if (a === "--model") o.model = args[++i];
+    else if (a === "--path") o.path = args[++i];
+    else if (a === "--out") o.out = args[++i];
+    else if (a === "--similar") o.similar = Number(args[++i]);
+    else if (a === "--temperature") o.temperature = Number(args[++i]);
+    else if (a === "--api-key-env") keyEnv = args[++i] ?? keyEnv;
+    else if (a === "--system-file") o.system = readFileSync(args[++i] ?? "", "utf8").trim();
+    else if (a === "--replace") {
+      const [from, ...to] = (args[++i] ?? "").split("=>");
+      if (!from || to.length === 0) { console.error('--replace needs "from=>to"'); return 2; }
+      o.replace.push([from, to.join("=>")]);
+    } else { console.error(`unknown option ${a}`); return 2; }
+  }
+  if (!file || !target) { usage(2); return 2; }
+  if (o.similar !== undefined && !(o.similar >= 0 && o.similar <= 1)) { console.error("--similar must be between 0 and 1"); return 2; }
+  o.target = target;
+  o.apiKey = process.env[keyEnv];
+  if (!o.apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(target)) {
+    console.error(`No API key found in $${keyEnv}. Set it, or pick another variable with --api-key-env.`);
+    return 2;
+  }
+  const r = await runTest(load(file), o);
+  const clipTxt = (s: string) => (s.length > 160 ? s.slice(0, 157) + "..." : s).replace(/\n/g, " ");
+  for (const s of r.steps) {
+    const label = s.status.toUpperCase().padEnd(8);
+    const line = `${label} step @${s.seq}${s.reason ? `  (${s.reason})` : ""}`;
+    console.log(USE_COLOR && s.status !== "same" && s.status !== "skipped" ? `\x1b[31m${line}\x1b[0m` : line);
+    if (s.status === "changed") {
+      console.log(`  - ${clipTxt(s.recorded ?? "")}`);
+      console.log(`  + ${clipTxt(s.actual ?? "")}`);
+      console.log(`  similarity ${(s.similarity ?? 0).toFixed(2)}`);
+    }
+  }
+  console.log(`\n${r.same} same, ${r.changed} changed, ${r.skipped} skipped, ${r.errors} errors`);
+  if (o.out) console.log(`New run written to ${o.out}. Compare with: blackreel diff ${file} ${o.out}`);
+  return r.changed > 0 || r.errors > 0 ? 1 : 0;
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -227,6 +274,7 @@ if (cmd === "--version" || cmd === "-v" || cmd === "version") {
   else replay(file, opts);
 } else if (cmd === "summary" && rest[0]) summary(rest[0]);
 else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code; });
 else if (cmd === "diff" && rest[0] && rest[1]) process.exitCode = diff(rest[0], rest[1]);
 else if (cmd === "redact") redact(rest);
 else if (cmd === "proxy") proxy(rest);
@@ -240,6 +288,7 @@ usage:
   blackreel summary <file.bbx>
   blackreel validate <file.bbx>
   blackreel diff <a.bbx> <b.bbx>
+  blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
   blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
   blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]
   blackreel --version
