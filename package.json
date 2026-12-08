@@ -1,5 +1,5 @@
 {
-  "name": "blackbox-ai",
+  "name": "@eldouha1/blackbox-ai",
   "version": "0.1.0",
   "description": "Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.",
   "type": "module",
@@ -11,20 +11,45 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsx src/cli.ts",
-    "test": "npm run build && node --test dist/*.test.js"
+    "test": "npm run build && node --test dist/*.test.js",
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "ai",
     "agents",
+    "ai-agents",
     "observability",
     "replay",
     "llm",
-    "debugging"
+    "debugging",
+    "openai",
+    "anthropic",
+    "flight-recorder"
   ],
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eldouha1/blackbox-ai.git"
+  },
+  "homepage": "https://github.com/eldouha1/blackbox-ai#readme",
+  "bugs": {
+    "url": "https://github.com/eldouha1/blackbox-ai/issues"
+  },
+  "author": "eldouha1",
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "schema",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
   }
 }
