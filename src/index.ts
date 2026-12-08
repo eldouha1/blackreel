@@ -19,3 +19,6 @@ export type { Finding } from "./diagnose.js";
 export { shrink, holds } from "./shrink.js";
 export { buildReport, formatReport } from "./report.js";
 export { chainOf, signFile, verifyChain } from "./sign.js";
+export { checkRules, validateRules } from "./assert.js";
+export type { Rule as AssertRule, RuleResult } from "./assert.js";
+export { buildPlan, createMock } from "./mock.js";
