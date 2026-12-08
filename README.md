@@ -27,8 +27,8 @@ import { Recorder } from "blackbox-ai";
 
 const rec = new Recorder("session.bbx", { agent: "my-agent" });
 rec.prompt("Summarize today's emails");
-rec.toolCall("gmail.search", { query: "newer_than:1d" });
-rec.toolResult("gmail.search", { count: 12 });
+// Record a tool call, its result (or error) and how long it took in one step:
+const emails = await rec.wrap("gmail.search", { query: "newer_than:1d" }, () => searchMail());
 rec.response("You have 12 new emails...", { costUsd: 0.004, tokensIn: 812, tokensOut: 140 });
 rec.close();
 ```
@@ -38,6 +38,7 @@ Replay it in the terminal:
 ```bash
 blackbox replay session.bbx
 blackbox summary session.bbx   # event counts, total cost, errors
+blackbox validate session.bbx  # check the file against the format
 ```
 
 ## File format
@@ -47,7 +48,8 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 ## Roadmap
 
 - [x] JSONL file format v0.1
-- [x] TypeScript recorder, `replay` and `summary` commands
+- [x] TypeScript recorder, `replay`, `summary` and `validate` commands
+- [x] JSON Schema and `wrap()` helper for tool calls
 - [ ] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
 - [ ] Web viewer (timeline, diff, search)
 - [ ] Python SDK
