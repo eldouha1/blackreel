@@ -5,12 +5,22 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "bin": { "blackbox": "dist/cli.js" },
+  "bin": {
+    "blackbox": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc",
-    "dev": "tsx src/cli.ts"
+    "dev": "tsx src/cli.ts",
+    "test": "npm run build && node --test dist/*.test.js"
   },
-  "keywords": ["ai", "agents", "observability", "replay", "llm", "debugging"],
+  "keywords": [
+    "ai",
+    "agents",
+    "observability",
+    "replay",
+    "llm",
+    "debugging"
+  ],
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^22.0.0",
