@@ -1,6 +1,6 @@
 {
   "name": "blackreel",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.",
   "type": "module",
   "main": "dist/index.js",
