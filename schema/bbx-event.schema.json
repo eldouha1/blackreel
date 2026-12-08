@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "blackbox-ai event (.bbx v0.1)",
+  "description": "One line of a .bbx file. Readers must ignore unknown fields and unknown event types.",
+  "type": "object",
+  "required": ["v", "seq", "t", "type"],
+  "properties": {
+    "v": { "const": 1 },
+    "seq": { "type": "integer", "minimum": 0 },
+    "t": { "type": "string", "format": "date-time" },
+    "type": { "type": "string" }
+  },
+  "oneOf": [
+    { "properties": { "type": { "const": "session_start" }, "agent": { "type": "string" }, "meta": { "type": "object" } }, "required": ["agent"] },
+    { "properties": { "type": { "const": "prompt" }, "text": { "type": "string" } }, "required": ["text"] },
+    { "properties": { "type": { "const": "response" }, "text": { "type": "string" }, "costUsd": { "type": "number" }, "tokensIn": { "type": "integer" }, "tokensOut": { "type": "integer" }, "model": { "type": "string" } }, "required": ["text"] },
+    { "properties": { "type": { "const": "tool_call" }, "name": { "type": "string" }, "args": {} }, "required": ["name"] },
+    { "properties": { "type": { "const": "tool_result" }, "name": { "type": "string" }, "result": {}, "durationMs": { "type": "number" } }, "required": ["name"] },
+    { "properties": { "type": { "const": "error" }, "message": { "type": "string" }, "stack": { "type": "string" } }, "required": ["message"] },
+    { "properties": { "type": { "const": "session_end" } } },
+    { "properties": { "type": { "not": { "enum": ["session_start", "prompt", "response", "tool_call", "tool_result", "error", "session_end"] } } } }
+  ]
+}
