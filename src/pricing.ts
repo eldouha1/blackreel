@@ -18,6 +18,9 @@ export const DEFAULT_PRICES: PriceTable = {
   "gpt-4.1": { input: 2, output: 8 },
   "gpt-4.1-mini": { input: 0.4, output: 1.6 },
   "gpt-5.4-mini": { input: 0.75, output: 4.5 },
+  "gemini-2.5-pro": { input: 1.25, output: 10 },
+  "gemini-2.5-flash": { input: 0.3, output: 2.5 },
+  "gemini-2.5-flash-lite": { input: 0.1, output: 0.4 },
   "claude-opus-5-5": { input: 4, output: 20 },
   "claude-sonnet-5-5": { input: 2, output: 10 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5 },
@@ -38,12 +41,17 @@ export function loadPrices(path: string): PriceTable {
 /** Find the price for a model. Exact match first, then the longest key that is a prefix (dated snapshots). */
 export function findPrice(model: string | undefined, table: PriceTable): Price | undefined {
   if (!model) return undefined;
-  if (table[model]) return table[model];
-  let best: string | undefined;
-  for (const k of Object.keys(table)) {
-    if (model.startsWith(k) && (!best || k.length > best.length)) best = k;
+  // OpenRouter ids look like "openai/gpt-4o" or "google/gemini-2.5-pro:free". Try the full id first, then the part after the last "/" without a ":tag".
+  const candidates = [model, model.split("/").pop()!, model.split("/").pop()!.split(":")[0]];
+  for (const m of candidates) {
+    if (table[m]) return table[m];
+    let best: string | undefined;
+    for (const k of Object.keys(table)) {
+      if (m.startsWith(k) && (!best || k.length > best.length)) best = k;
+    }
+    if (best) return table[best];
   }
-  return best ? table[best] : undefined;
+  return undefined;
 }
 
 /** Cost in USD, or undefined when the model or token counts are unknown. */
