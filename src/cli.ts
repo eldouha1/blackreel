@@ -18,7 +18,7 @@ import { signFile, verifyChain } from "./sign.js";
 import { readdirSync } from "node:fs";
 import { writeFileSync } from "node:fs";
 import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
-import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
+import { DEFAULT_RULES, EMAIL_RULE, PATH_RULE, loadRules, redactFile } from "./redact.js";
 
 type Ev = { seq: number; t: string; type: string; [k: string]: any };
 
@@ -530,6 +530,7 @@ function redact(args: string[]) {
   const rules = [...DEFAULT_RULES];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--emails") rules.push(EMAIL_RULE);
+    else if (args[i] === "--paths") rules.push(PATH_RULE);
     else if (args[i] === "--rules") rules.push(...loadRules(args[++i] ?? ""));
     else files.push(args[i]);
   }
@@ -549,8 +550,10 @@ function proxy(args: string[]) {
   let pricesFile = "";
   let budget: number | undefined;
   let force = false;
+  let redactOn = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--port") port = Number(args[++i]);
+    if (args[i] === "--redact") redactOn = true;
+    else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--out") out = args[++i] ?? out;
     else if (args[i] === "--target") target = args[++i] ?? "";
     else if (args[i] === "--prices") pricesFile = args[++i] ?? "";
@@ -561,7 +564,7 @@ function proxy(args: string[]) {
   if (budget !== undefined && !(budget > 0)) { console.error("--budget needs a positive number of US dollars"); process.exit(2); }
   let server;
   try {
-    server = createProxy({ target, out, force, budgetUsd: budget, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
+    server = createProxy({ target, out, force, redact: redactOn ? [...DEFAULT_RULES, PATH_RULE] : undefined, budgetUsd: budget, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
@@ -621,8 +624,8 @@ usage:
   blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
   blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
-  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json] [--budget 5] [--force]
-  blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]
+  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json] [--budget 5] [--redact] [--force]
+  blackreel redact <in.bbx> <out.bbx> [--emails] [--paths] [--rules rules.json]
   An existing output file is never overwritten unless you pass --force.
   blackreel --version
 
