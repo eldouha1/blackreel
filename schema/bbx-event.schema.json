@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "blackbox-ai event (.bbx v0.1)",
+  "title": "blackreel event (.bbx v0.1)",
   "description": "One line of a .bbx file. Readers must ignore unknown fields and unknown event types.",
   "type": "object",
   "required": ["v", "seq", "t", "type"],
