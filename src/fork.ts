@@ -1,3 +1,4 @@
+import { guardOverwrite } from "./safe.js";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { buildMessages } from "./retest.js";
 import { computeCost, DEFAULT_PRICES, PriceTable } from "./pricing.js";
@@ -10,6 +11,8 @@ export interface ForkOptions {
   edit?: string;
   /** Write the fork here. */
   out: string;
+  /** Overwrite `out` if it exists. */
+  force?: boolean;
   /** Ask a model to continue from the fork point. */
   run?: { target: string; path?: string; model?: string; apiKey?: string; temperature?: number; prices?: PriceTable; fetchFn?: typeof fetch };
 }
@@ -65,6 +68,7 @@ export async function forkSession(events: Ev[], opts: ForkOptions): Promise<Fork
     result.model = m;
   }
   out.push({ v: 1, seq: seq++, t: new Date().toISOString(), type: "session_end" } as Ev);
+  guardOverwrite(opts.out, opts.force);
   writeFileSync(opts.out, "");
   for (const e of out) appendFileSync(opts.out, JSON.stringify(e) + "\n");
   return result;
