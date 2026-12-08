@@ -31,7 +31,7 @@ Shrunk 11 events to 3. Wrote session.small.bbx.
 
 _This is an example session made up for this README (a support bot refunding an order), not a recording of a real agent. The output is what blackreel really prints for that file (examples/session.bbx)._
 
-> Status: early MVP (v0.6). The file format and the recorder API may change.
+> Status: early MVP (v0.7). The file format and the recorder API may change.
 
 ## Why
 
@@ -217,6 +217,18 @@ blackreel watch session.bbx --rules examples/rules.json     # Ctrl+C to stop, ex
 
 Prints events as they are appended to the file (for example by `proxy` running in another terminal) and raises a `!!` alert once for each new diagnose finding and each rule that breaks (over budget, banned tool called, an error). Only rules that cannot recover are checked live: `no_error`, `max_*`, `never_call`, `no_finding`, `response_not_matches`. `must_call` and `response_matches` need the finished session, so run `assert` for those. It reads the file, it does not stop your agent. The checks are the same fixed patterns as `diagnose`, so it will miss anything those do not cover. Alerts appear after each batch of new lines, not mid-line.
 
+## Compare system prompts across many runs
+
+```bash
+blackreel prompts runs/*.bbx                 # group by system prompt, best first
+blackreel prompts runs/*.bbx --sort cost     # or errors, findings, tokens, duration
+blackreel prompts runs/*.bbx --lang ar --json
+```
+
+Groups sessions by the exact text of their system prompt (whitespace is ignored, anything else that differs makes a new version) and shows, for each version, how many runs it has, how many runs had a problem, errors and diagnose findings per run, and average cost, tokens and duration. The default order is the share of runs with a problem, lowest first. No model is called, so the same files always give the same answer.
+
+Limits, please read: this describes the files you give it and does not prove one prompt is better. With few runs the numbers are noise (groups under 5 runs are marked). Different prompts often handle different tasks, so a gap may come from the tasks, not the prompt. A recorded `error` also counts as a diagnose finding, so one error can show in both columns. It only sees system prompts the recorder or proxy stored, and runs without one go into a group called `none`. It does not judge answer quality, only errors, findings, cost, tokens and time.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
@@ -249,7 +261,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] `blackreel diff` to compare two sessions
 - [x] `blackreel export --html`: a single-file viewer with timeline, search and filters
 - [x] `blackreel test` to re-run recorded replies and flag changes
-- [x] `fork`, `--budget`, `diagnose`, `shrink`, `report`, `sign`, `assert`, `mock`, `watch`
+- [x] `fork`, `--budget`, `diagnose`, `shrink`, `report`, `sign`, `assert`, `mock`, `watch`, `prompts`
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackreel redact`)
 
