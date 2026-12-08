@@ -41,8 +41,17 @@ blackbox replay session.bbx --only tool_call,error   # filter event types
 blackbox replay session.bbx --follow                  # watch a live session
 blackbox summary session.bbx   # event counts, total cost, errors
 blackbox validate session.bbx  # check the file against the format
+blackbox proxy --target https://api.openai.com --out session.bbx   # record with no code changes
 blackbox redact session.bbx safe.bbx   # strip API keys and tokens before sharing
 ```
+
+## Proxy mode (no code changes)
+
+```bash
+blackbox proxy --target https://api.openai.com --port 8787 --out session.bbx
+```
+
+Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--target https://api.anthropic.com`). Requests are forwarded as they are, streaming works, and the prompt, tool calls, token counts and errors are written to the file. Your API key is forwarded but never recorded. Supports OpenAI chat completions and Anthropic messages.
 
 ## Sharing safely
 
@@ -59,7 +68,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] JSON Schema and `wrap()` helper for tool calls
 - [x] Replay colors, filters and `--follow`
 - [x] Tests and CI
-- [ ] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
+- [x] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
 - [ ] Web viewer (timeline, diff, search)
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackbox redact`)
