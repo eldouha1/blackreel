@@ -1,0 +1,119 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, Server } from "node:http";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { createProxy, parseSse } from "./proxy.js";
+import { validateFile } from "./validate.js";
+
+const listen = (s: Server) => new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as AddressInfo).port)));
+const close = (s: Server) => new Promise<void>((r) => { s.close(() => r()); (s as any).closeAllConnections?.(); });
+const read = (p: string) => readFileSync(p, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+function fakeUpstream() {
+  const seen: { auth?: string }[] = [];
+  const server = createServer((req, res) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => {
+      seen.push({ auth: req.headers.authorization as string | undefined });
+      const body = JSON.parse(b || "{}");
+      if (req.url === "/v1/chat/completions" && body.stream) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write('data: {"model":"gpt-x","choices":[{"delta":{"content":"Hel"}}]}\n\n');
+        res.write('data: {"choices":[{"delta":{"content":"lo"}}]}\n\n');
+        res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"get_time","arguments":"{\\"tz\\":"}}]}}]}\n\n');
+        res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"UTC\\"}"}}]}}],"usage":{"prompt_tokens":7,"completion_tokens":3}}\n\n');
+        res.end("data: [DONE]\n\n");
+      } else if (req.url === "/v1/chat/completions") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ model: "gpt-x", choices: [{ message: { content: "Hi there" } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }));
+      } else if (req.url === "/v1/messages") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ model: "claude-x", content: [{ type: "text", text: "Bonjour" }, { type: "tool_use", name: "search", input: { q: "x" } }], usage: { input_tokens: 9, output_tokens: 4 } }));
+      } else {
+        res.writeHead(429, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "rate limited" } }));
+      }
+    });
+  });
+  return { server, seen };
+}
+
+async function setup() {
+  const up = fakeUpstream();
+  const upPort = await listen(up.server);
+  const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "p.bbx");
+  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out });
+  const port = await listen(proxy);
+  return { up, proxy, port, out, done: async () => { await close(proxy); await close(up.server); } };
+}
+
+const post = (port: number, path: string, body: unknown) =>
+  fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer sk-secret-123" }, body: JSON.stringify(body) });
+
+test("records an OpenAI chat completion and forwards the key without storing it", async () => {
+  const s = await setup();
+  const r = await post(s.port, "/v1/chat/completions", { model: "gpt-x", messages: [{ role: "user", content: "hello" }] });
+  assert.equal((await r.json() as any).choices[0].message.content, "Hi there");
+  await s.done();
+  const ev = read(s.out);
+  assert.equal(s.up.seen[0].auth, "Bearer sk-secret-123");
+  assert.ok(!readFileSync(s.out, "utf8").includes("sk-secret"));
+  assert.equal(ev.find((e) => e.type === "prompt").text, "hello");
+  const resp = ev.find((e) => e.type === "response");
+  assert.equal(resp.text, "Hi there");
+  assert.equal(resp.tokensIn, 5);
+  assert.equal(resp.tokensOut, 2);
+  assert.deepEqual(validateFile(s.out), []);
+});
+
+test("records a streamed OpenAI response and still streams to the client", async () => {
+  const s = await setup();
+  const r = await post(s.port, "/v1/chat/completions", { model: "gpt-x", stream: true, messages: [{ role: "user", content: "stream" }] });
+  const text = await r.text();
+  assert.ok(text.includes("[DONE]"));
+  await s.done();
+  const ev = read(s.out);
+  assert.equal(ev.find((e) => e.type === "response").text, "Hello");
+  const tc = ev.find((e) => e.type === "tool_call");
+  assert.equal(tc.name, "get_time");
+  assert.deepEqual(tc.args, { tz: "UTC" });
+  assert.equal(ev.find((e) => e.type === "response").tokensOut, 3);
+});
+
+test("records an Anthropic message with a tool_use block", async () => {
+  const s = await setup();
+  await post(s.port, "/v1/messages", { model: "claude-x", messages: [{ role: "user", content: [{ type: "text", text: "salut" }] }] });
+  await s.done();
+  const ev = read(s.out);
+  assert.equal(ev.find((e) => e.type === "prompt").text, "salut");
+  assert.equal(ev.find((e) => e.type === "tool_call").name, "search");
+  assert.equal(ev.find((e) => e.type === "response").text, "Bonjour");
+});
+
+test("records upstream errors and passes the status through", async () => {
+  const s = await setup();
+  const r = await post(s.port, "/v1/other", { messages: [{ role: "user", content: "x" }] });
+  assert.equal(r.status, 429);
+  await s.done();
+  assert.ok(read(s.out).find((e) => e.type === "error").message.includes("rate limited"));
+});
+
+test("parseSse handles Anthropic streaming events", () => {
+  const raw = [
+    'event: message_start', 'data: {"type":"message_start","message":{"model":"claude-x","usage":{"input_tokens":11}}}', '',
+    'data: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}', '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}', '',
+    'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"calc"}}', '',
+    'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"a\\":1}"}}', '',
+    'data: {"type":"message_delta","usage":{"output_tokens":6}}', '',
+  ].join("\n");
+  const p = parseSse(raw);
+  assert.equal(p.text, "Hi");
+  assert.equal(p.tokensIn, 11);
+  assert.equal(p.tokensOut, 6);
+  assert.deepEqual(p.tools, [{ name: "calc", args: { a: 1 } }]);
+});
