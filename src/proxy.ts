@@ -4,6 +4,8 @@ import { StringDecoder } from "node:string_decoder";
 import { computeCost, DEFAULT_PRICES, PriceTable } from "./pricing.js";
 
 export interface ProxyOptions {
+  /** Redact secrets (and user folders in paths) in memory before each event is written. Pattern-based, can miss things. */
+  redact?: import("./redact.js").Rule[];
   /** Upstream base URL, for example https://api.openai.com */
   target: string;
   /** Path of the .bbx file to write */
@@ -288,7 +290,7 @@ const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-e
  */
 export function createProxy(opts: ProxyOptions): Server {
   const target = opts.target.replace(/\/+$/, "");
-  const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target }, overwrite: opts.force });
+  const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target }, overwrite: opts.force, redact: opts.redact });
   const host = (() => { try { return new URL(target).hostname; } catch { return ""; } })();
   const local = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
   const ctx: Ctx = { rec, prices: opts.prices ?? DEFAULT_PRICES, free: opts.free ?? local, toolNames: new Map(), spent: 0, budget: opts.budgetUsd, warned80: false, warnedUnknown: false, warn: opts.onWarn ?? ((m) => console.error(m)) };
