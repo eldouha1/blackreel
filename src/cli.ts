@@ -1,8 +1,24 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { validateFile } from "./validate.js";
 
 type Ev = { seq: number; t: string; type: string; [k: string]: any };
+
+const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR;
+const COLORS: Record<string, string> = {
+  prompt: "36", // cyan
+  response: "32", // green
+  tool_call: "33", // yellow
+  tool_result: "33",
+  error: "31", // red
+  session_start: "90",
+  session_end: "90",
+};
+
+function paint(type: string, s: string): string {
+  const c = COLORS[type];
+  return USE_COLOR && c ? `\x1b[${c}m${s}\x1b[0m` : s;
+}
 
 function load(path: string): Ev[] {
   return readFileSync(path, "utf8")
@@ -11,18 +27,77 @@ function load(path: string): Ev[] {
     .map((line) => JSON.parse(line));
 }
 
-function replay(path: string) {
-  for (const e of load(path)) {
-    const time = e.t.slice(11, 19);
-    switch (e.type) {
-      case "prompt": console.log(`${time} USER      ${e.text}`); break;
-      case "response": console.log(`${time} AGENT     ${e.text}`); break;
-      case "tool_call": console.log(`${time} TOOL ->  ${e.name} ${JSON.stringify(e.args)}`); break;
-      case "tool_result": console.log(`${time} TOOL <-  ${e.name} ${JSON.stringify(e.result)}`); break;
-      case "error": console.log(`${time} ERROR     ${e.message}`); break;
-      default: console.log(`${time} ${e.type}`);
+interface ReplayOpts {
+  only?: Set<string>;
+  max: number; // max characters of a payload, 0 = no limit
+  follow: boolean;
+}
+
+function clip(s: string, max: number): string {
+  if (max > 0 && s.length > max) return s.slice(0, max) + ` ... (+${s.length - max} chars, use --full)`;
+  return s;
+}
+
+export function formatEvent(e: Ev, max: number): string {
+  const time = e.t.slice(11, 19);
+  const j = (v: unknown) => clip(JSON.stringify(v), max);
+  let body: string;
+  switch (e.type) {
+    case "prompt": body = `USER      ${clip(String(e.text), max)}`; break;
+    case "response": {
+      const extra = e.costUsd !== undefined ? `  [$${e.costUsd}]` : "";
+      body = `AGENT     ${clip(String(e.text), max)}${extra}`;
+      break;
     }
+    case "tool_call": body = `TOOL ->  ${e.name} ${j(e.args)}`; break;
+    case "tool_result": {
+      const ms = e.durationMs !== undefined ? `  (${e.durationMs} ms)` : "";
+      body = `TOOL <-  ${e.name} ${j(e.result)}${ms}`;
+      break;
+    }
+    case "error": body = `ERROR     ${e.message}`; break;
+    default: body = e.type;
   }
+  return paint(e.type, `${time} ${body}`);
+}
+
+function parseReplayArgs(args: string[]): { file?: string; opts: ReplayOpts } {
+  const opts: ReplayOpts = { max: 200, follow: false };
+  let file: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--only") opts.only = new Set((args[++i] ?? "").split(",").filter(Boolean));
+    else if (a === "--full") opts.max = 0;
+    else if (a === "--max") opts.max = Number(args[++i]) || 200;
+    else if (a === "--follow" || a === "-f") opts.follow = true;
+    else if (!a.startsWith("-")) file = a;
+  }
+  return { file, opts };
+}
+
+function replay(path: string, opts: ReplayOpts) {
+  const show = (e: Ev) => {
+    if (opts.only && !opts.only.has(e.type)) return;
+    console.log(formatEvent(e, opts.max));
+  };
+  for (const e of load(path)) show(e);
+  if (!opts.follow) return;
+
+  // --follow: print new lines as they are appended, until Ctrl+C
+  let pos = statSync(path).size;
+  let partial = "";
+  setInterval(() => {
+    const size = statSync(path).size;
+    if (size <= pos) return;
+    const buf = Buffer.alloc(size - pos);
+    const fd = openSync(path, "r");
+    readSync(fd, buf, 0, buf.length, pos);
+    closeSync(fd);
+    pos = size;
+    const lines = (partial + buf.toString("utf8")).split("\n");
+    partial = lines.pop() ?? "";
+    for (const line of lines.filter(Boolean)) show(JSON.parse(line));
+  }, 300);
 }
 
 function summary(path: string) {
@@ -50,11 +125,19 @@ function validate(path: string) {
   process.exit(2);
 }
 
-const [cmd, file] = process.argv.slice(2);
-if (cmd === "replay" && file) replay(file);
-else if (cmd === "summary" && file) summary(file);
-else if (cmd === "validate" && file) validate(file);
-else {
-  console.log("usage: blackbox <replay|summary|validate> <file.bbx>");
+const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === "replay") {
+  const { file, opts } = parseReplayArgs(rest);
+  if (!file) usage();
+  else replay(file, opts);
+} else if (cmd === "summary" && rest[0]) summary(rest[0]);
+else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else usage();
+
+function usage() {
+  console.log(`usage:
+  blackbox replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
+  blackbox summary <file.bbx>
+  blackbox validate <file.bbx>`);
   process.exit(1);
 }
