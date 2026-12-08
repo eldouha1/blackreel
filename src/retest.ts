@@ -159,3 +159,36 @@ export async function runTest(events: Ev[], opts: TestOptions): Promise<TestResu
   rec?.close();
   return result;
 }
+
+/**
+ * Chat messages for the history in a recording, in OpenAI format. A model reply that came with
+ * tool calls becomes an assistant message with tool_calls, and tool results become tool messages.
+ */
+export function buildMessages(events: Ev[]): any[] {
+  const messages: any[] = [];
+  const pending: { id: string; name: string; args: unknown }[] = [];
+  const open: { id: string; name: string }[] = [];
+  let n = 0;
+  for (const e of events) {
+    if (e.type === "prompt") {
+      messages.push({ role: e.role === "system" ? "system" : "user", content: String(e.text) });
+    } else if (e.type === "tool_call") {
+      const id = typeof e.id === "string" ? e.id : `call_${n++}`;
+      pending.push({ id, name: String(e.name), args: e.args });
+      open.push({ id, name: String(e.name) });
+    } else if (e.type === "tool_result") {
+      const i = open.findIndex((c) => c.name === e.name);
+      const id = i >= 0 ? open.splice(i, 1)[0].id : `call_${n++}`;
+      messages.push({ role: "tool", tool_call_id: id, content: typeof e.result === "string" ? e.result : JSON.stringify(e.result) });
+    } else if (e.type === "response") {
+      const text = String(e.text ?? "");
+      if (pending.length > 0) {
+        messages.push({ role: "assistant", content: text || null, tool_calls: pending.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } })) });
+        pending.length = 0;
+      } else {
+        messages.push({ role: "assistant", content: text });
+      }
+    }
+  }
+  return messages;
+}
