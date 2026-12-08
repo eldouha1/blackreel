@@ -20,6 +20,9 @@ export const DEFAULT_RULES: Rule[] = [
 
 export const EMAIL_RULE: Rule = { name: "email", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g };
 
+/** Optional: the user folder in file paths, such as /home/ana, /Users/ana or C:\\Users\\ana. Only that part is replaced. */
+export const PATH_RULE: Rule = { name: "path", pattern: /(?:\/home\/|\/Users\/)[^\/\s"']+|[A-Za-z]:\\Users\\[^\\\s"']+/g };
+
 export interface RedactResult {
   count: number;
   byRule: Record<string, number>;
@@ -68,4 +71,9 @@ export function redactFile(inPath: string, outPath: string, rules: Rule[]): Reda
   const out = lines.map((line) => JSON.stringify(redactValue(JSON.parse(line), rules, res)));
   writeFileSync(outPath, out.join("\n") + "\n");
   return res;
+}
+
+/** Redact one value (for example an event) in memory. Used by the recorder when recording with redaction on. */
+export function redactEvent<T>(v: T, rules: Rule[]): T {
+  return redactValue(v, rules, { count: 0, byRule: {} }) as T;
 }
