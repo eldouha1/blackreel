@@ -7,6 +7,11 @@ import { guardOverwrite } from "./safe.js";
 import { runTest } from "./retest.js";
 import { exportHtml } from "./export.js";
 import { forkSession } from "./fork.js";
+import { diagnose, describe } from "./diagnose.js";
+import { shrink } from "./shrink.js";
+import { buildReport, formatReport } from "./report.js";
+import { signFile, verifyChain } from "./sign.js";
+import { readdirSync } from "node:fs";
 import { writeFileSync } from "node:fs";
 import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
 import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
@@ -295,6 +300,104 @@ async function forkCmd(args: string[]): Promise<number> {
   }
 }
 
+function diagnoseCmd(args: string[]): number {
+  const file = args[0];
+  let lang: "en" | "ar" = "en";
+  let json = false;
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === "--lang") { const v = args[++i]; if (v !== "en" && v !== "ar") { console.error("--lang must be en or ar"); return 2; } lang = v; }
+    else if (args[i] === "--json") json = true;
+    else { console.error(`unknown option ${args[i]}`); return 2; }
+  }
+  if (!file) { console.error("usage: blackreel diagnose <file.bbx> [--lang ar] [--json]"); return 2; }
+  const events = load(file);
+  const findings = diagnose(events);
+  if (json) { console.log(JSON.stringify(findings, null, 2)); return findings.length ? 1 : 0; }
+  if (findings.length === 0) { console.log(lang === "ar" ? "لم تُكتشف أي مشكلة بالفحوص الثابتة." : "No problems found by the built-in checks."); return 0; }
+  for (const f of findings) console.log(describe(f, lang));
+  return 1;
+}
+
+function shrinkCmd(args: string[]): number {
+  const file = args[0];
+  let out = "";
+  let force = false;
+  const p: any = {};
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--error") { try { p.errorMatches = new RegExp(args[++i] ?? "", "i"); } catch { console.error("--error needs a valid regular expression"); return 2; } }
+    else if (a === "--finding") p.finding = args[++i];
+    else if (a === "--out") out = args[++i] ?? "";
+    else if (a === "--force") force = true;
+    else { console.error(`unknown option ${a}`); return 2; }
+  }
+  if (!file || (!p.errorMatches && !p.finding)) { console.error('usage: blackreel shrink <file.bbx> (--error <regex> | --finding <loop|rate_limit|context_overflow|unknown_tool|bad_tool_args|cost_spike|error>) [--out small.bbx] [--force]'); return 2; }
+  const dest = out || file.replace(/\.bbx$/, "") + ".small.bbx";
+  try {
+    guardOverwrite(dest, force);
+    const events = load(file);
+    const small = shrink(events, p);
+    writeFileSync(dest, small.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    console.log(`Shrunk ${events.length} events to ${small.length}. Wrote ${dest}.`);
+    console.log("The predicate was checked on the recorded events only; the agent and model were not re-run.");
+    return 0;
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}
+
+function reportCmd(args: string[]): number {
+  const json = args.includes("--json");
+  const paths = args.filter((a) => a !== "--json");
+  if (paths.length === 0) { console.error("usage: blackreel report <file.bbx|dir>... [--json]"); return 2; }
+  const files: string[] = [];
+  for (const p of paths) {
+    if (statSync(p).isDirectory()) for (const f of readdirSync(p).sort()) { if (f.endsWith(".bbx")) files.push(p.replace(/\/$/, "") + "/" + f); }
+    else files.push(p);
+  }
+  if (files.length === 0) { console.error("no .bbx files found"); return 1; }
+  const loaded: { file: string; events: Ev[] }[] = [];
+  for (const f of files) {
+    try { loaded.push({ file: f, events: load(f) }); } catch (err) { console.error(`skipped ${f}: ${err instanceof Error ? err.message : String(err)}`); }
+  }
+  const r = buildReport(loaded);
+  console.log(json ? JSON.stringify(r, null, 2) : formatReport(r));
+  return 0;
+}
+
+function signCmd(args: string[], verify: boolean): number {
+  const file = args[0];
+  let keyEnv = "";
+  let force = false;
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === "--key-env") keyEnv = args[++i] ?? "";
+    else if (args[i] === "--force") force = true;
+    else { console.error(`unknown option ${args[i]}`); return 2; }
+  }
+  if (!file) { console.error(`usage: blackreel ${verify ? "verify" : "sign"} <file.bbx> [--key-env NAME]${verify ? "" : " [--force]"}`); return 2; }
+  const key = keyEnv ? process.env[keyEnv] : undefined;
+  if (keyEnv && !key) { console.error(`$${keyEnv} is not set`); return 2; }
+  const sidecar = file + ".chain.json";
+  try {
+    if (verify) {
+      const expected = JSON.parse(readFileSync(sidecar, "utf8"));
+      const r = verifyChain(file, expected, key);
+      console.log(r.ok ? `OK: ${file} matches ${sidecar} (${expected.algo}, ${expected.lines} lines)` : `FAILED: ${r.reason}`);
+      return r.ok ? 0 : 1;
+    }
+    guardOverwrite(sidecar, force);
+    const c = signFile(file, key);
+    writeFileSync(sidecar, JSON.stringify(c, null, 2) + "\n");
+    console.log(`Wrote ${sidecar} (${c.algo}, ${c.lines} lines).`);
+    if (!key) console.log("No key was used: this detects accidental or careless edits, but anyone can edit the file and recompute the chain. Use --key-env to make that require a secret key.");
+    return 0;
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -366,6 +469,11 @@ if (cmd === "--version" || cmd === "-v" || cmd === "version") {
   else replay(file, opts);
 } else if (cmd === "summary" && rest[0]) summary(rest[0]);
 else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else if (cmd === "diagnose") process.exitCode = diagnoseCmd(rest);
+else if (cmd === "shrink") process.exitCode = shrinkCmd(rest);
+else if (cmd === "report") process.exitCode = reportCmd(rest);
+else if (cmd === "sign") process.exitCode = signCmd(rest, false);
+else if (cmd === "verify") process.exitCode = signCmd(rest, true);
 else if (cmd === "fork") forkCmd(rest).then((code) => { process.exitCode = code; });
 else if (cmd === "export") process.exitCode = exportCmd(rest);
 else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code; });
@@ -382,6 +490,10 @@ usage:
   blackreel summary <file.bbx>
   blackreel validate <file.bbx>
   blackreel diff <a.bbx> <b.bbx>
+  blackreel diagnose <file.bbx> [--lang ar] [--json]
+  blackreel shrink <file.bbx> (--error <regex> | --finding <code>) [--out small.bbx]
+  blackreel report <file.bbx|dir>... [--json]
+  blackreel sign|verify <file.bbx> [--key-env NAME]
   blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
   blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
