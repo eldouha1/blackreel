@@ -119,6 +119,12 @@ blackreel diff session.bbx session.fork-1.bbx
 
 Copies a recording up to just before step `--at` (the step numbers are the `seq` values, and `replay` shows the same order), adds the message you give with `--edit`, and with `--run` asks a model to continue from there. The result is a new `.bbx` file and the original is never changed. To change a user message, use the step number of that message: it is dropped and your edit takes its place. Without `--edit`, `--run` just asks the model again from that point, which is a quick way to see how stable an answer is. Like `test`, it sends the history as OpenAI-style chat messages, uses `$OPENAI_API_KEY` (or `--api-key-env`), and has only been tested against a fake server.
 
+## Safety and limits added in 0.3.1
+
+- Output files are never overwritten. `proxy`, `test`, `fork`, `export` and `redact` stop with an error if the file exists; pass `--force` to replace it. This is a breaking change before 1.0: `new Recorder(path)` now throws on an existing file (`overwrite: true` restores the old behavior).
+- `diff` trims the common start and end of two sessions, then uses a normal table diff for small middles and a Myers diff (up to 2000 differences) for big ones. If two long sessions differ in more than 2000 places it shows the whole middle as removed and added instead of aligning it. Changed prompts, responses and errors also get a word-level line (`[-old-] {+new+}`), skipped over 600 words.
+- The proxy now records the tool definitions it sees (a `tools` event). `test` sends them to the model and compares the tool calls it makes (name and arguments, key order ignored) with the recorded ones. Recordings made before this have no definitions, so their tool steps are still skipped. Tool results come from the recording, they are not re-run.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
