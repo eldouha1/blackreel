@@ -270,13 +270,15 @@ Those tools are bigger platforms for teams. This one is a small local file forma
 | Needs a server or account | No, a local `.bbx` file | Hosted account; self-hosting is an Enterprise add-on | Cloud, or self-host | Cloud, or self-host | Self-host, or Arize cloud |
 | License | MIT | Closed | MIT (except `ee` folders) | Apache 2.0 | Elastic License 2.0 |
 | Dashboards, evals, team features | No | Yes | Yes | Yes | Yes |
-| Maturity | Early, v0.3 | Established | Established | Established | Established |
+| Maturity | Early, v0.7 | Established | Established | Established | Established |
 
 If you need a team dashboard, evals or long-term storage, use one of them. If you want to record one agent run, read it in a terminal and send the file to a teammate, this is for that. Details were checked against each project's own site and may change.
 
 ## Sharing safely
 
-`blackreel redact in.bbx out.bbx` replaces common secrets (OpenAI, Anthropic, GitHub, AWS, Google, Slack keys, JWTs, Bearer tokens, private keys) with `[REDACTED:<type>]`. Add `--emails` to hide email addresses and `--rules rules.json` for your own patterns (`[{ "name": "customer", "pattern": "cust_[0-9]+" }]`). Redaction is pattern-based, so read the output before you share it.
+`blackreel redact in.bbx out.bbx` replaces common secrets (OpenAI, Anthropic, GitHub, AWS, Google, Slack keys, JWTs, Bearer tokens, private keys) with `[REDACTED:<type>]`. Add `--emails` to hide email addresses and `--rules rules.json` for your own patterns (`[{ "name": "customer", "pattern": "cust_[0-9]+" }]`). Add `--paths` to also replace the user folder in file paths (`/home/ana`, `/Users/ana`, `C:\Users\ana`).
+
+**What is stored.** A recording keeps your prompts, model replies, tool arguments and results as they were, so it can contain private data or secrets. Nothing is redacted unless you ask. Error events keep a stack trace, with the working folder and your home folder shortened to `.` and `~`. To redact while recording, start the proxy with `--redact`: it applies the same secret patterns plus the user-folder path rule to every event before it is written, so the unredacted text never reaches the file. The same limits apply: it is pattern-based, so it can miss secrets that do not look like the known formats, and it does not hide names, order numbers or other personal data. Files recorded without `--redact` still need `blackreel redact` before you share them.
 
 ## File format
 
