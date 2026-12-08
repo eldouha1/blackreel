@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
-import { createProxy, parseSse } from "./proxy.js";
+import { createProxy, parseSse, SseParser, requestItems } from "./proxy.js";
 import { validateFile } from "./validate.js";
 
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as AddressInfo).port)));
@@ -122,7 +122,7 @@ test("computes costUsd in proxy mode from the price table", async () => {
   const up = fakeUpstream();
   const upPort = await listen(up.server);
   const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "c.bbx");
-  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out, prices: { "gpt-x": { input: 1000000, output: 2000000 } } });
+  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out, prices: { "gpt-x": { input: 1000000, output: 2000000 } }, free: false });
   const port = await listen(proxy);
   await post(port, "/v1/chat/completions", { model: "gpt-x", messages: [{ role: "user", content: "hello" }] });
   await close(proxy);
@@ -131,4 +131,81 @@ test("computes costUsd in proxy mode from the price table", async () => {
   // 5 in * $1/token + 2 out * $2/token
   assert.equal(resp.costUsd, 9);
   assert.deepEqual(validateFile(out), []);
+});
+
+test("requestItems takes system prompt, new user text and tool results since the last assistant turn", () => {
+  const items = requestItems({
+    messages: [
+      { role: "system", content: "Be brief." },
+      { role: "user", content: "old question" },
+      { role: "assistant", content: null, tool_calls: [{ id: "c1", function: { name: "f", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "c1", content: "{\"ok\":true}" },
+      { role: "user", content: "thanks, now?" },
+    ],
+  });
+  assert.deepEqual(items, [
+    { kind: "system", text: "Be brief." },
+    { kind: "tool_result", id: "c1", result: { ok: true } },
+    { kind: "prompt", text: "thanks, now?" },
+  ]);
+  const an = requestItems({
+    system: [{ type: "text", text: "You are Claude." }],
+    messages: [
+      { role: "user", content: "q" },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "search", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "result text" }] },
+    ],
+  });
+  assert.deepEqual(an, [
+    { kind: "system", text: "You are Claude." },
+    { kind: "tool_result", id: "t1", result: "result text" },
+  ]);
+});
+
+test("proxy records system prompt once, and tool results with the name of the call", async () => {
+  const s = await setup();
+  await post(s.port, "/v1/messages", { model: "claude-x", system: "Sys.", messages: [{ role: "user", content: "hi" }] });
+  await post(s.port, "/v1/messages", { model: "claude-x", system: "Sys.", messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "x" }, { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "found" }] }] });
+  await s.done();
+  const ev = read(s.out);
+  assert.equal(ev.filter((e) => e.type === "prompt" && e.role === "system").length, 1);
+  assert.equal(ev.find((e) => e.type === "prompt" && e.role === "system").text, "Sys.");
+  const tr = ev.find((e) => e.type === "tool_result");
+  assert.equal(tr.result, "found");
+  assert.deepEqual(validateFile(s.out), []);
+});
+
+test("SseParser gives the same result when fed one character at a time", () => {
+  const raw = 'data: {"model":"m","choices":[{"delta":{"content":"Hé"}}]}\n\ndata: {"choices":[{"delta":{"content":"llo"}}],"usage":{"prompt_tokens":3,"completion_tokens":2,"cost":0.0005}}\n\ndata: [DONE]\n\n';
+  const p = new SseParser();
+  for (const ch of raw) p.feed(ch);
+  const a = p.finish();
+  assert.deepEqual(a, parseSse(raw));
+  assert.equal(a.text, "Héllo");
+  assert.equal(a.cost, 0.0005);
+});
+
+test("uses the cost the upstream reports (OpenRouter) over the price table", async () => {
+  const up = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ model: "openai/gpt-4o", choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.1234 } }));
+    });
+  });
+  const upPort = await listen(up);
+  const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "or.bbx");
+  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out, free: false });
+  const port = await listen(proxy);
+  await post(port, "/v1/chat/completions", { model: "openai/gpt-4o", messages: [{ role: "user", content: "x" }] });
+  await close(proxy);
+  await close(up);
+  assert.equal(read(out).find((e) => e.type === "response").costUsd, 0.1234);
+});
+
+test("a local target (Ollama) is recorded as free", async () => {
+  const s = await setup();
+  await post(s.port, "/v1/chat/completions", { model: "llama3", messages: [{ role: "user", content: "x" }] });
+  await s.done();
+  assert.equal(read(s.out).find((e) => e.type === "response").costUsd, 0);
 });
