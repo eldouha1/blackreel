@@ -15,15 +15,17 @@ Unlike hosted tracing platforms, the recording is a single file you own. No acco
 No account and no API key needed. You need Node 20 or newer.
 
 ```bash
-git clone https://github.com/eldouha1/blackbox-ai.git
+npm install -g @eldouha1/blackbox-ai     # gives you the `blackbox` command
+
+git clone https://github.com/eldouha1/blackbox-ai.git   # for the example file
 cd blackbox-ai
-npm install && npm run build
-npm link            # gives you the `blackbox` command (or use `node dist/cli.js` instead)
 
 blackbox replay examples/session.bbx      # watch an example agent session step by step
 blackbox summary examples/session.bbx     # events, total cost, errors
 blackbox replay examples/session.bbx --only tool_call,error
 ```
+
+To build from source instead: `npm install && npm run build && npm link`.
 
 `examples/session.bbx` is a made-up support agent that looks up an order, hits a rate limit on the refund call, retries and succeeds. Open it in any editor: it is just one JSON object per line.
 
