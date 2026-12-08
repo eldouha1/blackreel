@@ -267,14 +267,17 @@ function proxy(args: string[]) {
   let out = "session.bbx";
   let target = "";
   let pricesFile = "";
+  let budget: number | undefined;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--out") out = args[++i] ?? out;
     else if (args[i] === "--target") target = args[++i] ?? "";
     else if (args[i] === "--prices") pricesFile = args[++i] ?? "";
+    else if (args[i] === "--budget") budget = Number(args[++i]);
   }
   if (!target) return usage();
-  const server = createProxy({ target, out, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
+  if (budget !== undefined && !(budget > 0)) { console.error("--budget needs a positive number of US dollars"); process.exit(2); }
+  const server = createProxy({ target, out, budgetUsd: budget, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
   server.listen(port, "127.0.0.1", () => {
     console.log(`Recording to ${out}`);
     console.log(`Point your app's base URL at http://127.0.0.1:${port} (forwarding to ${target}). Ctrl+C to stop.`);
@@ -311,7 +314,7 @@ usage:
   blackreel diff <a.bbx> <b.bbx>
   blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
-  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
+  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json] [--budget 5]
   blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]
   blackreel --version
 
