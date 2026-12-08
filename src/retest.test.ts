@@ -72,3 +72,31 @@ test("http errors are counted and the new run can be written and validated", asy
   await runTest(session, { target: "http://x", fetchFn: fakeFetch(() => "Paris."), out: out2 });
   assert.deepEqual(validateFile(out2), []);
 });
+
+test("tool steps are tested when the recording has tool definitions", async () => {
+  const withDefs = ev([
+    { type: "session_start", agent: "a" },
+    { type: "tools", defs: [{ name: "lookup", description: "d", input_schema: { type: "object", properties: { q: { type: "string" } } } }] } as any,
+    { type: "prompt", text: "capital of Spain?" },
+    { type: "tool_call", name: "lookup", args: { q: "spain", n: 1 }, id: "c1" },
+    { type: "response", text: "", model: "m1" },
+    { type: "tool_result", name: "lookup", result: "Madrid" },
+    { type: "response", text: "Madrid.", model: "m1" },
+  ]);
+  const seen: any[] = [];
+  const mk = (calls: any[]): typeof fetch => (async (_u: any, init: any) => {
+    const b = JSON.parse(init.body);
+    seen.push(b);
+    const last = b.messages[b.messages.length - 1];
+    const msg = last.role === "tool" ? { content: "Madrid." } : { content: null, tool_calls: calls };
+    return new Response(JSON.stringify({ model: "m1", choices: [{ message: msg }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
+  }) as any;
+  const same = await runTest(withDefs, { target: "http://x", fetchFn: mk([{ id: "z", function: { name: "lookup", arguments: JSON.stringify({ n: 1, q: "spain" }) } }], ) });
+  assert.equal(same.skipped, 0);
+  assert.equal(same.changed, 0);
+  assert.equal(same.same, 2);
+  assert.equal(seen[0].tools[0].function.name, "lookup");
+  const diff = await runTest(withDefs, { target: "http://x", fetchFn: mk([{ id: "z", function: { name: "lookup", arguments: JSON.stringify({ q: "portugal" }) } }]) });
+  assert.equal(diff.changed, 1);
+  assert.match(diff.steps[0].reason ?? "", /tool calls differ/);
+});
