@@ -31,7 +31,7 @@ Shrunk 11 events to 3. Wrote session.small.bbx.
 
 _This is an example session made up for this README (a support bot refunding an order), not a recording of a real agent. The output is what blackreel really prints for that file (examples/session.bbx)._
 
-> Status: early MVP (v0.5). The file format and the recorder API may change.
+> Status: early MVP (v0.6). The file format and the recorder API may change.
 
 ## Why
 
@@ -209,6 +209,14 @@ curl -s localhost:8788/__blackreel/tool -d '{"name":"orders.lookup","args":{"ord
 
 Starts a local stand-in for the model API (OpenAI chat completions and Anthropic messages, with or without streaming). Each request gets the next recorded model reply, including its tool calls, so your agent code runs the same path with no network, no key and no cost. Recorded tool results are served at `POST /__blackreel/tool` by tool name and arguments (an exact argument match is preferred, and the response says whether it matched), for tools you want to stub in tests. Limits: it does not read the request, so it replays a run and is not a model; if your agent asks different things or more often than the recording, the replies will not fit (the 409 `mock_exhausted` error after the last reply, or `--loop` to start over). It works best with recordings made by the proxy, where tool calls and replies are stored in order. It has been tested with the project's own tests and a local curl, not against real SDKs.
 
+## Watch a live session
+
+```bash
+blackreel watch session.bbx --rules examples/rules.json     # Ctrl+C to stop, exit 1 if a rule broke
+```
+
+Prints events as they are appended to the file (for example by `proxy` running in another terminal) and raises a `!!` alert once for each new diagnose finding and each rule that breaks (over budget, banned tool called, an error). Only rules that cannot recover are checked live: `no_error`, `max_*`, `never_call`, `no_finding`, `response_not_matches`. `must_call` and `response_matches` need the finished session, so run `assert` for those. It reads the file, it does not stop your agent. The checks are the same fixed patterns as `diagnose`, so it will miss anything those do not cover. Alerts appear after each batch of new lines, not mid-line.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
@@ -241,7 +249,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] `blackreel diff` to compare two sessions
 - [x] `blackreel export --html`: a single-file viewer with timeline, search and filters
 - [x] `blackreel test` to re-run recorded replies and flag changes
-- [x] `fork`, `--budget`, `diagnose`, `shrink`, `report`, `sign`, `assert`, `mock`
+- [x] `fork`, `--budget`, `diagnose`, `shrink`, `report`, `sign`, `assert`, `mock`, `watch`
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackreel redact`)
 
