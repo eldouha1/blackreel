@@ -1,5 +1,18 @@
 import { appendFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { guardOverwrite } from "./safe.js";
+import { redactEvent } from "./redact.js";
+import type { Rule } from "./redact.js";
+
+/** Drop the local working folder and home folder from a stack trace so a shared file does not show them. */
+export function cleanStack(stack: string | undefined): string | undefined {
+  if (!stack) return stack;
+  let out = stack;
+  for (const [dir, repl] of [[process.cwd(), "."], [homedir(), "~"]] as const) {
+    if (dir && dir.length > 1) out = out.split(dir).join(repl);
+  }
+  return out;
+}
 
 export interface CostInfo {
   costUsd?: number;
@@ -10,16 +23,19 @@ export interface CostInfo {
 
 export class Recorder {
   private seq = 0;
+  private redactRules: Rule[] | undefined;
 
   /** An existing file is never overwritten unless `overwrite` is true. */
-  constructor(private path: string, opts: { agent: string; meta?: object; overwrite?: boolean }) {
+  constructor(private path: string, opts: { agent: string; meta?: object; overwrite?: boolean; redact?: Rule[] }) {
+    this.redactRules = opts.redact;
     guardOverwrite(path, opts.overwrite);
     writeFileSync(path, "");
     this.write("session_start", { agent: opts.agent, meta: opts.meta });
   }
 
   private write(type: string, data: Record<string, unknown> = {}) {
-    const event = { v: 1, seq: this.seq++, t: new Date().toISOString(), type, ...data };
+    let event: Record<string, unknown> = { v: 1, seq: this.seq++, t: new Date().toISOString(), type, ...data };
+    if (this.redactRules) event = redactEvent(event, this.redactRules);
     appendFileSync(this.path, JSON.stringify(event) + "\n");
   }
 
@@ -47,7 +63,7 @@ export class Recorder {
 
   error(err: unknown) {
     const e = err instanceof Error ? err : new Error(String(err));
-    this.write("error", { message: e.message, stack: e.stack });
+    this.write("error", { message: e.message, stack: cleanStack(e.stack) });
   }
   close() { this.write("session_end"); }
 }
