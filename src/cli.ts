@@ -47,7 +47,7 @@ export function formatEvent(e: Ev, max: number): string {
   const j = (v: unknown) => clip(JSON.stringify(v), max);
   let body: string;
   switch (e.type) {
-    case "prompt": body = `USER      ${clip(String(e.text), max)}`; break;
+    case "prompt": body = `${e.role === "system" ? "SYSTEM    " : "USER      "}${clip(String(e.text), max)}`; break;
     case "response": {
       const extra = e.costUsd !== undefined ? `  [$${e.costUsd}]` : "";
       body = `AGENT     ${clip(String(e.text), max)}${extra}`;
@@ -216,7 +216,12 @@ function proxy(args: string[]) {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
-if (cmd === "replay") {
+if (cmd === "--version" || cmd === "-v" || cmd === "version") {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  console.log(pkg.version);
+} else if (cmd === "--help" || cmd === "-h" || cmd === "help") {
+  usage(0);
+} else if (cmd === "replay") {
   const { file, opts } = parseReplayArgs(rest);
   if (!file) usage();
   else replay(file, opts);
@@ -227,13 +232,18 @@ else if (cmd === "redact") redact(rest);
 else if (cmd === "proxy") proxy(rest);
 else usage();
 
-function usage() {
-  console.log(`usage:
+function usage(code = 1) {
+  console.log(`blackreel: record, replay and compare AI agent sessions (.bbx files)
+
+usage:
   blackreel replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
   blackreel summary <file.bbx>
   blackreel validate <file.bbx>
   blackreel diff <a.bbx> <b.bbx>
   blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
-  blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]`);
-  process.exit(1);
+  blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]
+  blackreel --version
+
+Docs: https://github.com/eldouha1/blackreel`);
+  process.exit(code);
 }
