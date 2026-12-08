@@ -249,3 +249,22 @@ test("budget: warns once when a model has no known price", async () => {
   await close(up.server);
   assert.equal(warnings.filter((w) => /no price known/.test(w)).length, 1);
 });
+
+test("proxy records tool definitions once and validates", async () => {
+  const s = await setup();
+  const defs = [{ type: "function", function: { name: "get_time", parameters: { type: "object", properties: {} } } }];
+  await post(s.port, "/v1/chat/completions", { model: "gpt-x", tools: defs, messages: [{ role: "user", content: "a" }] });
+  await post(s.port, "/v1/chat/completions", { model: "gpt-x", tools: defs, messages: [{ role: "user", content: "b" }] });
+  await s.done();
+  const ev = read(s.out);
+  assert.equal(ev.filter((e) => e.type === "tools").length, 1);
+  assert.deepEqual(ev.find((e) => e.type === "tools").defs, defs);
+  assert.deepEqual(validateFile(s.out), []);
+});
+
+test("proxy refuses to overwrite an existing recording without force", () => {
+  const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "x.bbx");
+  createProxy({ target: "http://127.0.0.1:1", out }).close();
+  assert.throws(() => createProxy({ target: "http://127.0.0.1:1", out }), /already exists/);
+  createProxy({ target: "http://127.0.0.1:1", out, force: true }).close();
+});
