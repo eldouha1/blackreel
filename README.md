@@ -1,12 +1,12 @@
-# blackbox-ai
+# blackreel
 
 Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.
 
-> Status: early MVP (v0.1). The file format and the recorder API may change.
+> Status: early MVP (v0.2). The file format and the recorder API may change.
 
 ## Why
 
-When an AI agent goes wrong, you usually have scattered logs and a guess. blackbox-ai writes one `.bbx` file per session (plain JSONL). Send the file to anyone, and they can replay what the agent saw, said and did, step by step.
+When an AI agent goes wrong, you usually have scattered logs and a guess. blackreel writes one `.bbx` file per session (plain JSONL). Send the file to anyone, and they can replay what the agent saw, said and did, step by step.
 
 Unlike hosted tracing platforms, the recording is a single file you own. No account, no server.
 
@@ -15,15 +15,15 @@ Unlike hosted tracing platforms, the recording is a single file you own. No acco
 No account and no API key needed. You need Node 20 or newer.
 
 ```bash
-npm install -g @eldouha1/blackbox-ai     # gives you the `blackbox` command
+npm install -g blackreel     # gives you the `blackreel` command
 
-git clone https://github.com/eldouha1/blackbox-ai.git   # for the example file
-cd blackbox-ai
+git clone https://github.com/eldouha1/blackreel.git   # for the example file
+cd blackreel
 
-blackbox replay examples/session.bbx      # watch an example agent session step by step
-blackbox summary examples/session.bbx     # events, total cost, errors
-blackbox replay examples/session.bbx --only tool_call,error
-blackbox diff examples/session.bbx examples/session-b.bbx   # compare two runs
+blackreel replay examples/session.bbx      # watch an example agent session step by step
+blackreel summary examples/session.bbx     # events, total cost, errors
+blackreel replay examples/session.bbx --only tool_call,error
+blackreel diff examples/session.bbx examples/session-b.bbx   # compare two runs
 ```
 
 To build from source instead: `npm install && npm run build && npm link`.
@@ -37,7 +37,7 @@ Then record your own agent, either with the [recorder API](#use) or with [proxy 
 Record events from your agent:
 
 ```ts
-import { Recorder } from "blackbox-ai";
+import { Recorder } from "blackreel";
 
 const rec = new Recorder("session.bbx", { agent: "my-agent" });
 rec.prompt("Summarize today's emails");
@@ -50,19 +50,19 @@ rec.close();
 Replay it in the terminal:
 
 ```bash
-blackbox replay session.bbx
-blackbox replay session.bbx --only tool_call,error   # filter event types
-blackbox replay session.bbx --follow                  # watch a live session
-blackbox summary session.bbx   # event counts, total cost, errors
-blackbox validate session.bbx  # check the file against the format
-blackbox proxy --target https://api.openai.com --out session.bbx   # record with no code changes
-blackbox redact session.bbx safe.bbx   # strip API keys and tokens before sharing
+blackreel replay session.bbx
+blackreel replay session.bbx --only tool_call,error   # filter event types
+blackreel replay session.bbx --follow                  # watch a live session
+blackreel summary session.bbx   # event counts, total cost, errors
+blackreel validate session.bbx  # check the file against the format
+blackreel proxy --target https://api.openai.com --out session.bbx   # record with no code changes
+blackreel redact session.bbx safe.bbx   # strip API keys and tokens before sharing
 ```
 
 ## Proxy mode (no code changes)
 
 ```bash
-blackbox proxy --target https://api.openai.com --port 8787 --out session.bbx
+blackreel proxy --target https://api.openai.com --port 8787 --out session.bbx
 ```
 
 Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--target https://api.anthropic.com`). Requests are forwarded as they are, streaming works, and the prompt, tool calls, token counts and errors are written to the file. Your API key is forwarded but never recorded. Supports OpenAI chat completions and Anthropic messages.
@@ -71,7 +71,7 @@ Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--targe
 
 ```bash
 echo '{"my-model": {"input": 3, "output": 15}}' > prices.json
-blackbox proxy --target https://api.openai.com --prices prices.json
+blackreel proxy --target https://api.openai.com --prices prices.json
 ```
 
 Costs are list prices for input and output tokens only. Cached-token discounts and batch pricing are not applied.
@@ -79,7 +79,7 @@ Costs are list prices for input and output tokens only. Cached-token discounts a
 ## Compare two runs
 
 ```bash
-blackbox diff before.bbx after.bbx
+blackreel diff before.bbx after.bbx
 ```
 
 Shows a side-by-side table (events, tool calls, errors, tokens, cost, duration) and then the steps that differ, with unchanged steps collapsed. `-` is only in the first file and `+` only in the second. Steps match on type and content; timestamps and durations are ignored. Exit code is 0 when the steps are the same and 1 when they differ, so you can use it in scripts. Try it on the two example files in `examples/`.
@@ -88,22 +88,18 @@ Shows a side-by-side table (events, tool calls, errors, tokens, cost, duration) 
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
 
-| | blackbox-ai | LangSmith | Langfuse | Helicone | Phoenix |
+| | blackreel | LangSmith | Langfuse | Helicone | Phoenix |
 |---|---|---|---|---|---|
 | Needs a server or account | No, a local `.bbx` file | Hosted account; self-hosting is an Enterprise add-on | Cloud, or self-host | Cloud, or self-host | Self-host, or Arize cloud |
 | License | MIT | Closed | MIT (except `ee` folders) | Apache 2.0 | Elastic License 2.0 |
 | Dashboards, evals, team features | No | Yes | Yes | Yes | Yes |
-| Maturity | Early, v0.1 | Established | Established | Established | Established |
+| Maturity | Early, v0.2 | Established | Established | Established | Established |
 
 If you need a team dashboard, evals or long-term storage, use one of them. If you want to record one agent run, read it in a terminal and send the file to a teammate, this is for that. Details were checked against each project's own site and may change.
 
-## Name
-
-This project has no affiliation with Blackbox AI (blackbox.ai), the coding assistant company. It is an independent open-source tool.
-
 ## Sharing safely
 
-`blackbox redact in.bbx out.bbx` replaces common secrets (OpenAI, Anthropic, GitHub, AWS, Google, Slack keys, JWTs, Bearer tokens, private keys) with `[REDACTED:<type>]`. Add `--emails` to hide email addresses and `--rules rules.json` for your own patterns (`[{ "name": "customer", "pattern": "cust_[0-9]+" }]`). Redaction is pattern-based, so read the output before you share it.
+`blackreel redact in.bbx out.bbx` replaces common secrets (OpenAI, Anthropic, GitHub, AWS, Google, Slack keys, JWTs, Bearer tokens, private keys) with `[REDACTED:<type>]`. Add `--emails` to hide email addresses and `--rules rules.json` for your own patterns (`[{ "name": "customer", "pattern": "cust_[0-9]+" }]`). Redaction is pattern-based, so read the output before you share it.
 
 ## File format
 
@@ -117,10 +113,10 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] Replay colors, filters and `--follow`
 - [x] Tests and CI
 - [x] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
-- [x] `blackbox diff` to compare two sessions
+- [x] `blackreel diff` to compare two sessions
 - [ ] Web viewer (timeline, search)
 - [ ] Python SDK
-- [x] Redaction of secrets before sharing a file (`blackbox redact`)
+- [x] Redaction of secrets before sharing a file (`blackreel redact`)
 
 ## Contributing
 
