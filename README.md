@@ -110,6 +110,15 @@ blackreel export safe.bbx --html --out run.html
 
 Writes one self-contained HTML file: a timeline of every step with search, type filters (prompt, response, tool call, tool result, error), token and cost totals, and long messages collapsed. It loads nothing from the network, so you can email it or attach it to a bug report. The page contains the whole recording, so run `redact` first if it came from a real session.
 
+## Fork a run
+
+```bash
+blackreel fork session.bbx --at 1 --edit "Customer says order #9999 never arrived. Refund them." --run --target https://api.openai.com
+blackreel diff session.bbx session.fork-1.bbx
+```
+
+Copies a recording up to just before step `--at` (the step numbers are the `seq` values, and `replay` shows the same order), adds the message you give with `--edit`, and with `--run` asks a model to continue from there. The result is a new `.bbx` file and the original is never changed. To change a user message, use the step number of that message: it is dropped and your edit takes its place. Without `--edit`, `--run` just asks the model again from that point, which is a quick way to see how stable an answer is. Like `test`, it sends the history as OpenAI-style chat messages, uses `$OPENAI_API_KEY` (or `--api-key-env`), and has only been tested against a fake server.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
