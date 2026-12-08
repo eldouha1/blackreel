@@ -28,7 +28,7 @@ Unknown event types and fields must be ignored by readers, so the format can gro
 A JSON Schema for one event is in [schema/bbx-event.schema.json](../schema/bbx-event.schema.json). Check a whole file (valid JSON on every line, `seq` counting up from 0, required fields present) with:
 
 ```bash
-blackbox validate session.bbx
+blackreel validate session.bbx
 ```
 
 The command exits with code 2 and prints the line numbers of any problems.
