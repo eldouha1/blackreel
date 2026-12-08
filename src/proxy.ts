@@ -1,5 +1,6 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { Recorder } from "./recorder.js";
+import { StringDecoder } from "node:string_decoder";
 import { computeCost, DEFAULT_PRICES, PriceTable } from "./pricing.js";
 
 export interface ProxyOptions {
@@ -10,6 +11,8 @@ export interface ProxyOptions {
   agent?: string;
   /** USD per 1M tokens by model. Defaults to the built-in table. */
   prices?: PriceTable;
+  /** Record cost as 0. Defaults to true when the target is on this machine (for example Ollama). */
+  free?: boolean;
 }
 
 interface Parsed {
@@ -17,21 +20,62 @@ interface Parsed {
   text: string;
   tokensIn?: number;
   tokensOut?: number;
-  tools: { name: string; args: unknown }[];
+  tools: { id?: string; name: string; args: unknown }[];
+  /** Cost reported by the upstream itself (OpenRouter sends usage.cost). */
+  cost?: number;
 }
 
-function lastUserText(body: any): string | undefined {
-  const msgs = body?.messages;
-  if (!Array.isArray(msgs)) return typeof body?.prompt === "string" ? body.prompt : undefined;
+function textOf(content: any): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.filter((x: any) => typeof x?.text === "string").map((x: any) => x.text).join("\n");
+  return "";
+}
+
+export type ReqItem =
+  | { kind: "system"; text: string }
+  | { kind: "prompt"; text: string }
+  | { kind: "tool_result"; id?: string; result: unknown };
+
+/**
+ * What the request tells us that is new since the last response: the system prompt,
+ * the user messages and the tool results sent back to the model. Earlier turns are
+ * skipped because they were already recorded by earlier requests.
+ */
+export function requestItems(body: any): ReqItem[] {
+  const items: ReqItem[] = [];
+  if (!body || typeof body !== "object") return items;
+  if (typeof body.prompt === "string") items.push({ kind: "prompt", text: body.prompt });
+  if (body.system !== undefined) {
+    const t = textOf(body.system);
+    if (t) items.push({ kind: "system", text: t });
+  }
+  const msgs = Array.isArray(body.messages) ? body.messages : [];
+  for (const m of msgs) {
+    if ((m?.role === "system" || m?.role === "developer") && textOf(m.content)) items.push({ kind: "system", text: textOf(m.content) });
+  }
+  let start = 0;
   for (let i = msgs.length - 1; i >= 0; i--) {
-    const m = msgs[i];
-    if (m?.role !== "user") continue;
-    if (typeof m.content === "string") return m.content;
-    if (Array.isArray(m.content)) {
-      return m.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n");
+    if (msgs[i]?.role === "assistant") {
+      start = i + 1;
+      break;
     }
   }
-  return undefined;
+  for (const m of msgs.slice(start)) {
+    if (m?.role === "tool") {
+      items.push({ kind: "tool_result", id: m.tool_call_id, result: typeof m.content === "string" ? safeJson(m.content) : m.content });
+    } else if (m?.role === "user") {
+      if (Array.isArray(m.content)) {
+        for (const part of m.content) {
+          if (part?.type === "tool_result") {
+            items.push({ kind: "tool_result", id: part.tool_use_id, result: typeof part.content === "string" ? safeJson(part.content) : part.content });
+          }
+        }
+      }
+      const t = textOf(Array.isArray(m.content) ? m.content.filter((x: any) => x?.type === "text") : m.content);
+      if (t) items.push({ kind: "prompt", text: t });
+    }
+  }
+  return items;
 }
 
 function safeJson(s: string): unknown {
@@ -50,14 +94,15 @@ export function parseJsonResponse(j: any): Parsed {
     const msg = j.choices[0]?.message;
     if (typeof msg?.content === "string") out.text = msg.content;
     for (const tc of msg?.tool_calls ?? []) {
-      out.tools.push({ name: tc?.function?.name ?? "unknown", args: safeJson(tc?.function?.arguments ?? "{}") });
+      out.tools.push({ ...(tc?.id ? { id: tc.id } : {}), name: tc?.function?.name ?? "unknown", args: safeJson(tc?.function?.arguments ?? "{}") });
     }
     out.tokensIn = j.usage?.prompt_tokens;
     out.tokensOut = j.usage?.completion_tokens;
+    if (typeof j.usage?.cost === "number") out.cost = j.usage.cost;
   } else if (Array.isArray(j?.content)) {
     for (const b of j.content) {
       if (b?.type === "text") out.text += b.text;
-      if (b?.type === "tool_use") out.tools.push({ name: b.name, args: b.input });
+      if (b?.type === "tool_use") out.tools.push({ ...(b.id ? { id: b.id } : {}), name: b.name, args: b.input });
     }
     out.tokensIn = j.usage?.input_tokens;
     out.tokensOut = j.usage?.output_tokens;
@@ -65,35 +110,65 @@ export function parseJsonResponse(j: any): Parsed {
   return out;
 }
 
-/** Parse a full server-sent-events body from OpenAI or Anthropic streaming. */
-export function parseSse(raw: string): Parsed {
-  const out: Parsed = { text: "", tools: [] };
-  const oaTools = new Map<number, { name: string; args: string }>();
-  const anTools = new Map<number, { name: string; args: string }>();
-  for (const line of raw.split("\n")) {
-    if (!line.startsWith("data:")) continue;
+/**
+ * Incremental parser for OpenAI and Anthropic server-sent events. Feed it chunks as they
+ * arrive. It keeps only the unfinished line and the text and tool arguments built so far,
+ * not the raw stream.
+ */
+export class SseParser {
+  private out: Parsed = { text: "", tools: [] };
+  private buf = "";
+  private oaTools = new Map<number, { id?: string; name: string; args: string }>();
+  private anTools = new Map<number, { id?: string; name: string; args: string }>();
+
+  feed(chunk: string) {
+    this.buf += chunk;
+    let nl: number;
+    while ((nl = this.buf.indexOf("\n")) >= 0) {
+      const line = this.buf.slice(0, nl);
+      this.buf = this.buf.slice(nl + 1);
+      this.line(line);
+    }
+  }
+
+  finish(): Parsed {
+    if (this.buf) this.line(this.buf);
+    this.buf = "";
+    const out = this.out;
+    for (const t of [...this.oaTools.values(), ...this.anTools.values()]) {
+      out.tools.push({ ...(t.id ? { id: t.id } : {}), name: t.name || "unknown", args: t.args ? safeJson(t.args) : {} });
+    }
+    return out;
+  }
+
+  private line(raw: string) {
+    const line = raw.replace(/\r$/, "");
+    if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
-    if (!data || data === "[DONE]") continue;
+    if (!data || data === "[DONE]") return;
     let j: any;
     try {
       j = JSON.parse(data);
     } catch {
-      continue;
+      return;
     }
+    const out = this.out;
     if (j.model) out.model = j.model;
     // OpenAI chunks
     if (Array.isArray(j.choices)) {
       const d = j.choices[0]?.delta;
       if (typeof d?.content === "string") out.text += d.content;
       for (const tc of d?.tool_calls ?? []) {
-        const cur = oaTools.get(tc.index ?? 0) ?? { name: "", args: "" };
+        const cur = this.oaTools.get(tc.index ?? 0) ?? { name: "", args: "" };
+        if (tc.id) cur.id = tc.id;
         if (tc.function?.name) cur.name = tc.function.name;
         if (tc.function?.arguments) cur.args += tc.function.arguments;
-        oaTools.set(tc.index ?? 0, cur);
+        this.oaTools.set(tc.index ?? 0, cur);
       }
       if (j.usage) {
         out.tokensIn = j.usage.prompt_tokens;
         out.tokensOut = j.usage.completion_tokens;
+        if (typeof j.usage.cost === "number") out.cost = j.usage.cost;
       }
     }
     // Anthropic events
@@ -103,12 +178,12 @@ export function parseSse(raw: string): Parsed {
         out.tokensIn = j.message?.usage?.input_tokens;
         break;
       case "content_block_start":
-        if (j.content_block?.type === "tool_use") anTools.set(j.index, { name: j.content_block.name, args: "" });
+        if (j.content_block?.type === "tool_use") this.anTools.set(j.index, { id: j.content_block.id, name: j.content_block.name, args: "" });
         break;
       case "content_block_delta":
         if (j.delta?.type === "text_delta") out.text += j.delta.text;
         if (j.delta?.type === "input_json_delta") {
-          const cur = anTools.get(j.index);
+          const cur = this.anTools.get(j.index);
           if (cur) cur.args += j.delta.partial_json;
         }
         break;
@@ -117,21 +192,46 @@ export function parseSse(raw: string): Parsed {
         break;
     }
   }
-  for (const t of [...oaTools.values(), ...anTools.values()]) {
-    out.tools.push({ name: t.name || "unknown", args: t.args ? safeJson(t.args) : {} });
-  }
-  return out;
 }
 
-function record(rec: Recorder, reqBody: any, parsed: Parsed, prices: PriceTable) {
-  for (const t of parsed.tools) rec.toolCall(t.name, t.args);
+/** Parse a full server-sent-events body from OpenAI or Anthropic streaming. */
+export function parseSse(raw: string): Parsed {
+  const p = new SseParser();
+  p.feed(raw);
+  return p.finish();
+}
+
+interface Ctx {
+  rec: Recorder;
+  prices: PriceTable;
+  free: boolean;
+  toolNames: Map<string, string>;
+  lastSystem?: string;
+}
+
+function recordRequest(ctx: Ctx, body: any) {
+  for (const it of requestItems(body)) {
+    if (it.kind === "system") {
+      if (it.text === ctx.lastSystem) continue;
+      ctx.lastSystem = it.text;
+      ctx.rec.prompt(it.text, "system");
+    } else if (it.kind === "prompt") {
+      ctx.rec.prompt(it.text);
+    } else {
+      const name = (it.id && ctx.toolNames.get(it.id)) || "unknown";
+      ctx.rec.toolResult(name, it.result);
+    }
+  }
+}
+
+function record(ctx: Ctx, reqBody: any, parsed: Parsed) {
+  for (const t of parsed.tools) {
+    if (t.id) ctx.toolNames.set(t.id, t.name);
+    ctx.rec.toolCall(t.name, t.args, t.id);
+  }
   const model = parsed.model ?? reqBody?.model;
-  rec.response(parsed.text, {
-    model,
-    costUsd: computeCost(model, parsed.tokensIn, parsed.tokensOut, prices),
-    tokensIn: parsed.tokensIn,
-    tokensOut: parsed.tokensOut,
-  });
+  const costUsd = parsed.cost ?? (ctx.free ? 0 : computeCost(model, parsed.tokensIn, parsed.tokensOut, ctx.prices));
+  ctx.rec.response(parsed.text, { model, costUsd, tokensIn: parsed.tokensIn, tokensOut: parsed.tokensOut });
 }
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
@@ -143,6 +243,8 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
   });
 }
 
+const MAX_JSON = 20 * 1024 * 1024;
+
 // Headers that must not be copied between hops.
 const HOP = new Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive", "upgrade", "accept-encoding"]);
 const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-encoding", "connection"]);
@@ -153,9 +255,11 @@ const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-e
  * are forwarded but never recorded.
  */
 export function createProxy(opts: ProxyOptions): Server {
-  const prices = opts.prices ?? DEFAULT_PRICES;
   const target = opts.target.replace(/\/+$/, "");
   const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target } });
+  const host = (() => { try { return new URL(target).hostname; } catch { return ""; } })();
+  const local = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  const ctx: Ctx = { rec, prices: opts.prices ?? DEFAULT_PRICES, free: opts.free ?? local, toolNames: new Map() };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     let body: Buffer = Buffer.alloc(0);
@@ -173,8 +277,7 @@ export function createProxy(opts: ProxyOptions): Server {
           /* not JSON, just forward it */
         }
       }
-      const prompt = lastUserText(reqJson);
-      if (prompt !== undefined) rec.prompt(prompt);
+      recordRequest(ctx, reqJson);
 
       const upstream = await fetch(target + (req.url ?? "/"), {
         method: req.method,
@@ -189,25 +292,39 @@ export function createProxy(opts: ProxyOptions): Server {
       res.writeHead(upstream.status, outHeaders);
 
       const isSse = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
+      // Streams are parsed as they pass through, so memory stays flat. Plain JSON bodies
+      // are kept (up to MAX_JSON bytes) because they have to be parsed whole.
+      const sse = new SseParser();
+      const decoder = new StringDecoder("utf8");
       const chunks: Buffer[] = [];
+      let kept = 0;
+      let errText = "";
       if (upstream.body) {
         for await (const chunk of upstream.body as any) {
           const b = Buffer.from(chunk);
-          chunks.push(b);
           res.write(b);
+          if (upstream.status >= 400 || !isSse) {
+            if (kept + b.length <= MAX_JSON) {
+              chunks.push(b);
+              kept += b.length;
+            }
+          } else {
+            sse.feed(decoder.write(b));
+          }
         }
       }
       res.end();
 
-      const text = Buffer.concat(chunks).toString("utf8");
       if (upstream.status >= 400) {
-        const j: any = safeJson(text);
+        errText = Buffer.concat(chunks).toString("utf8");
+        const j: any = safeJson(errText);
         rec.error(new Error(`upstream ${upstream.status}: ${j?.error?.message ?? (typeof j === "string" ? j.slice(0, 300) : "error")}`));
       } else if (isSse) {
-        record(rec, reqJson, parseSse(text), prices);
-      } else if (prompt !== undefined) {
-        const j = safeJson(text);
-        if (typeof j === "object" && j) record(rec, reqJson, parseJsonResponse(j), prices);
+        sse.feed(decoder.end());
+        record(ctx, reqJson, sse.finish());
+      } else {
+        const j = safeJson(Buffer.concat(chunks).toString("utf8"));
+        if (typeof j === "object" && j && (Array.isArray((j as any).choices) || Array.isArray((j as any).content))) record(ctx, reqJson, parseJsonResponse(j));
       }
     } catch (err) {
       rec.error(err);
