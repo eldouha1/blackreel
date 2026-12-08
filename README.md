@@ -37,6 +37,8 @@ Replay it in the terminal:
 
 ```bash
 blackbox replay session.bbx
+blackbox replay session.bbx --only tool_call,error   # filter event types
+blackbox replay session.bbx --follow                  # watch a live session
 blackbox summary session.bbx   # event counts, total cost, errors
 blackbox validate session.bbx  # check the file against the format
 ```
@@ -50,6 +52,8 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] JSONL file format v0.1
 - [x] TypeScript recorder, `replay`, `summary` and `validate` commands
 - [x] JSON Schema and `wrap()` helper for tool calls
+- [x] Replay colors, filters and `--follow`
+- [x] Tests and CI
 - [ ] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
 - [ ] Web viewer (timeline, diff, search)
 - [ ] Python SDK
