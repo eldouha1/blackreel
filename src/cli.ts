@@ -2,6 +2,7 @@
 import { readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { validateFile } from "./validate.js";
 import { createProxy } from "./proxy.js";
+import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
 import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
 
 type Ev = { seq: number; t: string; type: string; [k: string]: any };
@@ -147,13 +148,15 @@ function proxy(args: string[]) {
   let port = 8787;
   let out = "session.bbx";
   let target = "";
+  let pricesFile = "";
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--out") out = args[++i] ?? out;
     else if (args[i] === "--target") target = args[++i] ?? "";
+    else if (args[i] === "--prices") pricesFile = args[++i] ?? "";
   }
   if (!target) return usage();
-  const server = createProxy({ target, out });
+  const server = createProxy({ target, out, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
   server.listen(port, "127.0.0.1", () => {
     console.log(`Recording to ${out}`);
     console.log(`Point your app's base URL at http://127.0.0.1:${port} (forwarding to ${target}). Ctrl+C to stop.`);
@@ -177,7 +180,7 @@ function usage() {
   blackbox replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
   blackbox summary <file.bbx>
   blackbox validate <file.bbx>
-  blackbox proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx]
+  blackbox proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
   blackbox redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]`);
   process.exit(1);
 }
