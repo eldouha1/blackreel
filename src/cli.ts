@@ -11,6 +11,7 @@ import { diagnose, describe } from "./diagnose.js";
 import { shrink } from "./shrink.js";
 import { checkRules, validateRules } from "./assert.js";
 import { buildPlan, createMock } from "./mock.js";
+import { Watcher, liveRules } from "./watch.js";
 import { buildReport, formatReport } from "./report.js";
 import { signFile, verifyChain } from "./sign.js";
 import { readdirSync } from "node:fs";
@@ -442,6 +443,51 @@ function mockCmd(args: string[]): number {
   return 0;
 }
 
+function watchCmd(args: string[]): number {
+  const file = args[0];
+  let rulesFile: string | undefined;
+  let lang: "en" | "ar" = "en";
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === "--rules") rulesFile = args[++i];
+    else if (args[i] === "--lang") { const v = args[++i]; if (v !== "en" && v !== "ar") { console.error("--lang must be en or ar"); return 2; } lang = v; }
+    else { console.error(`unknown option ${args[i]}`); return 2; }
+  }
+  if (!file) { console.error("usage: blackreel watch <file.bbx> [--rules rules.json] [--lang ar]"); return 2; }
+  let rules: any[] = [];
+  if (rulesFile) {
+    try { rules = JSON.parse(readFileSync(rulesFile, "utf8")); } catch (err) { console.error(`cannot read ${rulesFile}: ${err instanceof Error ? err.message : String(err)}`); return 2; }
+    const bad = validateRules(rules);
+    if (bad.length) { console.error(bad.join("\n")); return 2; }
+  }
+  const { live, skipped } = liveRules(rules);
+  if (skipped.length) console.log(`note: not checked live (they need the finished session): ${skipped.join(", ")}`);
+  const w = new Watcher(live, lang);
+  const show = (batch: Ev[]) => {
+    for (const e of batch) console.log(formatEvent(e, 200));
+    for (const a of w.push(batch)) console.log(a);
+  };
+  show(load(file));
+  let pos = statSync(file).size;
+  let partial = "";
+  console.log(`watching ${file} (Ctrl+C to stop)`);
+  process.on("SIGINT", () => { console.log(w.violations ? `\n${w.violations} rule(s) broken` : "\nno rules broken"); process.exit(w.violations ? 1 : 0); });
+  setInterval(() => {
+    const size = statSync(file).size;
+    if (size <= pos) return;
+    const buf = Buffer.alloc(size - pos);
+    const fd = openSync(file, "r");
+    readSync(fd, buf, 0, buf.length, pos);
+    closeSync(fd);
+    pos = size;
+    const lines = (partial + buf.toString("utf8")).split("\n");
+    partial = lines.pop() ?? "";
+    const batch: Ev[] = [];
+    for (const line of lines.filter(Boolean)) { try { batch.push(JSON.parse(line)); } catch { /* skip a bad line */ } }
+    show(batch);
+  }, 300);
+  return 0;
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -526,6 +572,7 @@ else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code;
 else if (cmd === "diff" && rest[0] && rest[1]) process.exitCode = diff(rest[0], rest[1]);
 else if (cmd === "redact") redact(rest);
 else if (cmd === "proxy") proxy(rest);
+else if (cmd === "watch") { const c = watchCmd(rest); if (c) process.exitCode = c; }
 else usage();
 
 function usage(code = 1) {
@@ -541,6 +588,7 @@ usage:
   blackreel report <file.bbx|dir>... [--json]
   blackreel sign|verify <file.bbx> [--key-env NAME]
   blackreel assert <file.bbx>... <rules.json>
+  blackreel watch <file.bbx> [--rules rules.json] [--lang ar]
   blackreel mock <file.bbx> [--port 8788] [--loop]
   blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
   blackreel export <file.bbx> --html [--out file.html]
@@ -552,4 +600,4 @@ usage:
 
 Docs: https://github.com/eldouha1/blackreel`);
   process.exit(code);
-                                            }
+}
