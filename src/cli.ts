@@ -5,6 +5,7 @@ import { createProxy } from "./proxy.js";
 import { diffSessions, signature } from "./diff.js";
 import { runTest } from "./retest.js";
 import { exportHtml } from "./export.js";
+import { forkSession } from "./fork.js";
 import { writeFileSync } from "node:fs";
 import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
 import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
@@ -235,6 +236,43 @@ function exportCmd(args: string[]): number {
   return 0;
 }
 
+async function forkCmd(args: string[]): Promise<number> {
+  const file = args[0];
+  let at = NaN;
+  let edit: string | undefined;
+  let out = "";
+  let run = false;
+  let target = "";
+  let model: string | undefined;
+  let keyEnv = "OPENAI_API_KEY";
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--at") at = Number(args[++i]);
+    else if (a === "--edit") edit = args[++i] ?? "";
+    else if (a === "--out") out = args[++i] ?? "";
+    else if (a === "--run") run = true;
+    else if (a === "--target") target = args[++i] ?? "";
+    else if (a === "--model") model = args[++i];
+    else if (a === "--api-key-env") keyEnv = args[++i] ?? keyEnv;
+    else { console.error(`unknown option ${a}`); return 2; }
+  }
+  if (!file || Number.isNaN(at)) { console.error('usage: blackreel fork <file.bbx> --at <seq> [--edit "new user message"] [--out fork.bbx] [--run --target <url> [--model M]]'); return 2; }
+  if (run && !target) { console.error("--run needs --target"); return 2; }
+  const apiKey = process.env[keyEnv];
+  if (run && !apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(target)) { console.error(`No API key found in $${keyEnv}. Set it, or pick another variable with --api-key-env.`); return 2; }
+  const dest = out || file.replace(/\.bbx$/, "") + `.fork-${at}.bbx`;
+  try {
+    const r = await forkSession(load(file), { at, edit, out: dest, run: run ? { target, model, apiKey } : undefined });
+    console.log(`Forked at step ${at}: kept ${r.kept} events${r.edited ? ", added your edited message" : ""}.`);
+    if (r.reply !== undefined) console.log(`New reply from ${r.model ?? "the model"}: ${r.reply.length > 300 ? r.reply.slice(0, 297) + "..." : r.reply}`);
+    console.log(`Wrote ${dest}. Compare with: blackreel diff ${file} ${dest}`);
+    return 0;
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -297,6 +335,7 @@ if (cmd === "--version" || cmd === "-v" || cmd === "version") {
   else replay(file, opts);
 } else if (cmd === "summary" && rest[0]) summary(rest[0]);
 else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else if (cmd === "fork") forkCmd(rest).then((code) => { process.exitCode = code; });
 else if (cmd === "export") process.exitCode = exportCmd(rest);
 else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code; });
 else if (cmd === "diff" && rest[0] && rest[1]) process.exitCode = diff(rest[0], rest[1]);
@@ -312,6 +351,7 @@ usage:
   blackreel summary <file.bbx>
   blackreel validate <file.bbx>
   blackreel diff <a.bbx> <b.bbx>
+  blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
   blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
   blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json] [--budget 5]
