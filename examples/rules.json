@@ -1,0 +1,7 @@
+[
+  { "rule": "no_error" },
+  { "rule": "max_cost_usd", "value": 0.05 },
+  { "rule": "max_calls", "tool": "payments.refund", "value": 1 },
+  { "rule": "never_call", "tool": "orders.delete" },
+  { "rule": "response_matches", "regex": "refund" }
+]
