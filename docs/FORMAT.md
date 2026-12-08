@@ -14,9 +14,9 @@ A `.bbx` file is UTF-8 JSONL: one JSON object per line, in order.
 ## Event types
 
 - `session_start`: `agent` (string), optional `meta` (object)
-- `prompt`: `text`
+- `prompt`: `text`, optional `role` (`"system"` for a system prompt; absent means a user message)
 - `response`: `text`, optional `costUsd`, `tokensIn`, `tokensOut`, `model`
-- `tool_call`: `name`, `args`
+- `tool_call`: `name`, `args`, optional `id` (links a call to its later `tool_result` in proxy recordings)
 - `tool_result`: `name`, `result`, optional `durationMs`
 - `error`: `message`, optional `stack`
 - `session_end`
