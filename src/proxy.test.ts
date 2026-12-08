@@ -117,3 +117,18 @@ test("parseSse handles Anthropic streaming events", () => {
   assert.equal(p.tokensOut, 6);
   assert.deepEqual(p.tools, [{ name: "calc", args: { a: 1 } }]);
 });
+
+test("computes costUsd in proxy mode from the price table", async () => {
+  const up = fakeUpstream();
+  const upPort = await listen(up.server);
+  const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "c.bbx");
+  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out, prices: { "gpt-x": { input: 1000000, output: 2000000 } } });
+  const port = await listen(proxy);
+  await post(port, "/v1/chat/completions", { model: "gpt-x", messages: [{ role: "user", content: "hello" }] });
+  await close(proxy);
+  await close(up.server);
+  const resp = read(out).find((e) => e.type === "response");
+  // 5 in * $1/token + 2 out * $2/token
+  assert.equal(resp.costUsd, 9);
+  assert.deepEqual(validateFile(out), []);
+});
