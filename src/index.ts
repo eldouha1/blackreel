@@ -22,3 +22,5 @@ export { chainOf, signFile, verifyChain } from "./sign.js";
 export { checkRules, validateRules } from "./assert.js";
 export type { Rule as AssertRule, RuleResult } from "./assert.js";
 export { buildPlan, createMock } from "./mock.js";
+
+export { Watcher } from "./watch.js";
