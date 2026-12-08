@@ -20,9 +20,9 @@ export class Recorder {
     appendFileSync(this.path, JSON.stringify(event) + "\n");
   }
 
-  prompt(text: string) { this.write("prompt", { text }); }
+  prompt(text: string, role?: "system" | "user") { this.write("prompt", role ? { text, role } : { text }); }
   response(text: string, info: CostInfo = {}) { this.write("response", { text, ...info }); }
-  toolCall(name: string, args: unknown) { this.write("tool_call", { name, args }); }
+  toolCall(name: string, args: unknown, id?: string) { this.write("tool_call", id ? { name, args, id } : { name, args }); }
   toolResult(name: string, result: unknown) { this.write("tool_result", { name, result }); }
   /**
    * Run a tool function and record the call, the result (or error) and how long it took.
