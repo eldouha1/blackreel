@@ -65,16 +65,18 @@ blackreel redact session.bbx safe.bbx   # strip API keys and tokens before shari
 blackreel proxy --target https://api.openai.com --port 8787 --out session.bbx
 ```
 
-Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--target https://api.anthropic.com`). Requests are forwarded as they are, streaming works, and the prompt, tool calls, token counts and errors are written to the file. Your API key is forwarded but never recorded. Supports OpenAI chat completions and Anthropic messages.
+Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--target https://api.anthropic.com`). Requests are forwarded as they are and streaming works. The file gets the system prompt (once), the user messages, the tool results you send back, the model's tool calls and reply, token counts and errors. Your API key is forwarded but never recorded. Streams are parsed as they pass through, so memory stays flat however long the response is.
 
-**Cost.** The proxy fills in `costUsd` per response from a small built-in price table (USD per 1M tokens, copied from OpenAI and Anthropic pricing pages in December 2026). Prices change and the table only covers a few models, so it can go stale. Unknown models get no cost. Override or extend it with your own file:
+Works with anything that speaks the OpenAI chat completions or Anthropic messages format, including Gemini's OpenAI-compatible endpoint (`--target https://generativelanguage.googleapis.com/v1beta/openai`), OpenRouter (`--target https://openrouter.ai/api`) and local servers such as Ollama (`--target http://localhost:11434`). The proxy is tested against fake servers that mimic the OpenAI and Anthropic formats. Gemini, OpenRouter and Ollama use the same format but have not been tried against the live services yet.
+
+**Cost.** The proxy fills in `costUsd` per response from a small built-in price table (USD per 1M tokens, copied from OpenAI, Anthropic and Google pricing pages in December 2026). Prices change and the table only covers a few models, so it can go stale. Unknown models get no cost. OpenRouter reports its own cost in each response and that is used as is. A target on your own machine (Ollama and similar) is recorded as free. Override or extend it with your own file:
 
 ```bash
 echo '{"my-model": {"input": 3, "output": 15}}' > prices.json
 blackreel proxy --target https://api.openai.com --prices prices.json
 ```
 
-Costs are list prices for input and output tokens only. Cached-token discounts and batch pricing are not applied.
+Costs are list prices for input and output tokens only. Cached-token discounts, batch pricing and Gemini's higher rate for prompts over 200k tokens are not applied.
 
 ## Compare two runs
 
