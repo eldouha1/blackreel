@@ -78,6 +78,8 @@ blackreel proxy --target https://api.openai.com --prices prices.json
 
 Costs are list prices for input and output tokens only. Cached-token discounts, batch pricing and Gemini's higher rate for prompts over 200k tokens are not applied.
 
+**Budget.** `--budget 5` stops the proxy from forwarding requests once $5 has been spent in this session. It prints a warning at 80% and when the limit is reached, and after that answers every request with HTTP 429 (`budget_exceeded`) and records an error event. It adds up the `costUsd` of each response, so models with no known price are not counted (it warns once when that happens: add a price with `--prices`). The cost of a request is only known after it finishes, so a request that starts just under the limit can push you over it, and requests running at the same time can overshoot too. Treat it as a safety net, not a hard cap on your provider bill.
+
 ## Compare two runs
 
 ```bash
