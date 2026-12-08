@@ -64,6 +64,15 @@ blackbox proxy --target https://api.openai.com --port 8787 --out session.bbx
 
 Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--target https://api.anthropic.com`). Requests are forwarded as they are, streaming works, and the prompt, tool calls, token counts and errors are written to the file. Your API key is forwarded but never recorded. Supports OpenAI chat completions and Anthropic messages.
 
+**Cost.** The proxy fills in `costUsd` per response from a small built-in price table (USD per 1M tokens, copied from OpenAI and Anthropic pricing pages in December 2026). Prices change and the table only covers a few models, so it can go stale. Unknown models get no cost. Override or extend it with your own file:
+
+```bash
+echo '{"my-model": {"input": 3, "output": 15}}' > prices.json
+blackbox proxy --target https://api.openai.com --prices prices.json
+```
+
+Costs are list prices for input and output tokens only. Cached-token discounts and batch pricing are not applied.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
