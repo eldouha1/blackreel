@@ -6,6 +6,7 @@ const REQUIRED: Record<string, [string, string][]> = {
   response: [["text", "string"]],
   tool_call: [["name", "string"]],
   tool_result: [["name", "string"]],
+  tools: [["defs", "object"]],
   error: [["message", "string"]],
   session_end: [],
 };
