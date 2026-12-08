@@ -15,6 +15,8 @@ export interface ProxyOptions {
   free?: boolean;
   /** Stop forwarding requests once this many USD have been spent in this session. */
   budgetUsd?: number;
+  /** Overwrite the output file if it exists. */
+  force?: boolean;
   /** Called with budget warnings. Defaults to printing on stderr. */
   onWarn?: (message: string) => void;
 }
@@ -37,6 +39,7 @@ function textOf(content: any): string {
 
 export type ReqItem =
   | { kind: "system"; text: string }
+  | { kind: "tools"; defs: unknown[] }
   | { kind: "prompt"; text: string }
   | { kind: "tool_result"; id?: string; result: unknown };
 
@@ -48,6 +51,7 @@ export type ReqItem =
 export function requestItems(body: any): ReqItem[] {
   const items: ReqItem[] = [];
   if (!body || typeof body !== "object") return items;
+  if (Array.isArray(body.tools) && body.tools.length) items.push({ kind: "tools", defs: body.tools });
   if (typeof body.prompt === "string") items.push({ kind: "prompt", text: body.prompt });
   if (body.system !== undefined) {
     const t = textOf(body.system);
@@ -211,6 +215,7 @@ interface Ctx {
   free: boolean;
   toolNames: Map<string, string>;
   lastSystem?: string;
+  lastTools?: string;
   spent: number;
   budget?: number;
   warned80: boolean;
@@ -220,7 +225,12 @@ interface Ctx {
 
 function recordRequest(ctx: Ctx, body: any) {
   for (const it of requestItems(body)) {
-    if (it.kind === "system") {
+    if (it.kind === "tools") {
+      const key = JSON.stringify(it.defs);
+      if (key === ctx.lastTools) continue;
+      ctx.lastTools = key;
+      ctx.rec.tools(it.defs);
+    } else if (it.kind === "system") {
       if (it.text === ctx.lastSystem) continue;
       ctx.lastSystem = it.text;
       ctx.rec.prompt(it.text, "system");
@@ -278,7 +288,7 @@ const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-e
  */
 export function createProxy(opts: ProxyOptions): Server {
   const target = opts.target.replace(/\/+$/, "");
-  const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target } });
+  const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target }, overwrite: opts.force });
   const host = (() => { try { return new URL(target).hostname; } catch { return ""; } })();
   const local = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
   const ctx: Ctx = { rec, prices: opts.prices ?? DEFAULT_PRICES, free: opts.free ?? local, toolNames: new Map(), spent: 0, budget: opts.budgetUsd, warned80: false, warnedUnknown: false, warn: opts.onWarn ?? ((m) => console.error(m)) };
