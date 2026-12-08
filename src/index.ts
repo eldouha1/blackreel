@@ -12,3 +12,5 @@ export type { DiffResult, DiffLine, Stats } from "./diff.js";
 export { exportHtml } from "./export.js";
 export { runTest } from "./retest.js";
 export type { TestOptions, TestResult, StepResult } from "./retest.js";
+export { forkSession } from "./fork.js";
+export { buildMessages } from "./retest.js";
