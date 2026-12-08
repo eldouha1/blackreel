@@ -14,3 +14,8 @@ export { runTest } from "./retest.js";
 export type { TestOptions, TestResult, StepResult } from "./retest.js";
 export { forkSession } from "./fork.js";
 export { buildMessages } from "./retest.js";
+export { diagnose, describe } from "./diagnose.js";
+export type { Finding } from "./diagnose.js";
+export { shrink, holds } from "./shrink.js";
+export { buildReport, formatReport } from "./report.js";
+export { chainOf, signFile, verifyChain } from "./sign.js";
