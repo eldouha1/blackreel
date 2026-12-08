@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { validateFile } from "./validate.js";
 
 type Ev = { seq: number; t: string; type: string; [k: string]: any };
 
@@ -38,10 +39,22 @@ function summary(path: string) {
   console.log("errors:", counts["error"] ?? 0);
 }
 
+function validate(path: string) {
+  const problems = validateFile(path);
+  if (problems.length === 0) {
+    console.log("OK: valid .bbx file");
+    return;
+  }
+  for (const p of problems) console.error(p);
+  console.error(`${problems.length} problem(s) found`);
+  process.exit(2);
+}
+
 const [cmd, file] = process.argv.slice(2);
 if (cmd === "replay" && file) replay(file);
 else if (cmd === "summary" && file) summary(file);
+else if (cmd === "validate" && file) validate(file);
 else {
-  console.log("usage: blackbox <replay|summary> <file.bbx>");
+  console.log("usage: blackbox <replay|summary|validate> <file.bbx>");
   process.exit(1);
 }
