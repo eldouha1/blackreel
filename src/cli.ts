@@ -2,7 +2,8 @@
 import { readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { validateFile } from "./validate.js";
 import { createProxy } from "./proxy.js";
-import { diffSessions, signature } from "./diff.js";
+import { diffSessions, signature, wordDiff } from "./diff.js";
+import { guardOverwrite } from "./safe.js";
 import { runTest } from "./retest.js";
 import { exportHtml } from "./export.js";
 import { forkSession } from "./fork.js";
@@ -64,6 +65,7 @@ export function formatEvent(e: Ev, max: number): string {
       break;
     }
     case "error": body = `ERROR     ${e.message}`; break;
+    case "tools": body = `TOOLS     ${(e.defs ?? []).length} definition(s): ${(e.defs ?? []).map((d: any) => d?.function?.name ?? d?.name ?? "?").join(", ")}`; break;
     default: body = e.type;
   }
   return paint(e.type, `${time} ${body}`);
@@ -158,17 +160,25 @@ function diff(a: string, b: string): number {
     }
     run = [];
   };
+  let prevMinus: Ev | undefined;
   for (const l of r.lines) {
     if (l.op === "=") {
       run.push(l);
+      prevMinus = undefined;
       continue;
     }
     flush();
     const text = `${l.op} ${short(l.ev)}`;
     console.log(USE_COLOR ? `\x1b[${l.op === "-" ? "31" : "32"}m${text}\x1b[0m` : text);
+    if (l.op === "+" && prevMinus && prevMinus.type === l.ev.type && ["prompt", "response", "error"].includes(l.ev.type)) {
+      const field = l.ev.type === "error" ? "message" : "text";
+      const wd = wordDiff(String(prevMinus[field] ?? ""), String(l.ev[field] ?? ""));
+      if (wd) console.log(`  ~ ${wd.length > 400 ? wd.slice(0, 397) + "..." : wd}`);
+    }
+    prevMinus = l.op === "-" ? l.ev : undefined;
   }
   flush();
-  console.log("\n- only in A, + only in B");
+  console.log("\n- only in A, + only in B, ~ word changes ([-removed-] {+added+})");
   return 1;
 }
 
@@ -184,6 +194,7 @@ async function testCmd(args: string[]): Promise<number> {
     else if (a === "--path") o.path = args[++i];
     else if (a === "--out") o.out = args[++i];
     else if (a === "--similar") o.similar = Number(args[++i]);
+    else if (a === "--force") o.force = true;
     else if (a === "--temperature") o.temperature = Number(args[++i]);
     else if (a === "--api-key-env") keyEnv = args[++i] ?? keyEnv;
     else if (a === "--system-file") o.system = readFileSync(args[++i] ?? "", "utf8").trim();
@@ -201,7 +212,13 @@ async function testCmd(args: string[]): Promise<number> {
     console.error(`No API key found in $${keyEnv}. Set it, or pick another variable with --api-key-env.`);
     return 2;
   }
-  const r = await runTest(load(file), o);
+  let r;
+  try {
+    r = await runTest(load(file), o);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
   const clipTxt = (s: string) => (s.length > 160 ? s.slice(0, 157) + "..." : s).replace(/\n/g, " ");
   for (const s of r.steps) {
     const label = s.status.toUpperCase().padEnd(8);
@@ -221,9 +238,11 @@ async function testCmd(args: string[]): Promise<number> {
 function exportCmd(args: string[]): number {
   const file = args[0];
   let html = false;
+  let force = false;
   let out = "";
   for (let i = 1; i < args.length; i++) {
     if (args[i] === "--html") html = true;
+    else if (args[i] === "--force") force = true;
     else if (args[i] === "--out") out = args[++i] ?? "";
     else { console.error(`unknown option ${args[i]}`); return 2; }
   }
@@ -231,6 +250,7 @@ function exportCmd(args: string[]): number {
   const problems = validateFile(file);
   if (problems.length) { console.error(`Not a valid .bbx file:\n  ${problems.slice(0, 5).join("\n  ")}`); return 1; }
   const dest = out || file.replace(/\.bbx$/, "") + ".html";
+  try { guardOverwrite(dest, force); } catch (err) { console.error((err as Error).message); return 1; }
   writeFileSync(dest, exportHtml(load(file), file.split("/").pop() ?? file));
   console.log(`Wrote ${dest} (one file, no network needed). Open it in a browser.`);
   return 0;
@@ -242,6 +262,7 @@ async function forkCmd(args: string[]): Promise<number> {
   let edit: string | undefined;
   let out = "";
   let run = false;
+  let force = false;
   let target = "";
   let model: string | undefined;
   let keyEnv = "OPENAI_API_KEY";
@@ -251,6 +272,7 @@ async function forkCmd(args: string[]): Promise<number> {
     else if (a === "--edit") edit = args[++i] ?? "";
     else if (a === "--out") out = args[++i] ?? "";
     else if (a === "--run") run = true;
+    else if (a === "--force") force = true;
     else if (a === "--target") target = args[++i] ?? "";
     else if (a === "--model") model = args[++i];
     else if (a === "--api-key-env") keyEnv = args[++i] ?? keyEnv;
@@ -262,7 +284,7 @@ async function forkCmd(args: string[]): Promise<number> {
   if (run && !apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(target)) { console.error(`No API key found in $${keyEnv}. Set it, or pick another variable with --api-key-env.`); return 2; }
   const dest = out || file.replace(/\.bbx$/, "") + `.fork-${at}.bbx`;
   try {
-    const r = await forkSession(load(file), { at, edit, out: dest, run: run ? { target, model, apiKey } : undefined });
+    const r = await forkSession(load(file), { at, edit, out: dest, force, run: run ? { target, model, apiKey } : undefined });
     console.log(`Forked at step ${at}: kept ${r.kept} events${r.edited ? ", added your edited message" : ""}.`);
     if (r.reply !== undefined) console.log(`New reply from ${r.model ?? "the model"}: ${r.reply.length > 300 ? r.reply.slice(0, 297) + "..." : r.reply}`);
     console.log(`Wrote ${dest}. Compare with: blackreel diff ${file} ${dest}`);
@@ -294,6 +316,7 @@ function redact(args: string[]) {
   }
   const [input, output] = files;
   if (!input || !output) return usage();
+  try { guardOverwrite(output, args.includes("--force")); } catch (err) { console.error((err as Error).message); process.exit(1); }
   const res = redactFile(input, output, rules);
   console.log(`Wrote ${output}: ${res.count} value(s) redacted`);
   for (const [name, n] of Object.entries(res.byRule)) console.log(`  ${name}: ${n}`);
@@ -306,16 +329,24 @@ function proxy(args: string[]) {
   let target = "";
   let pricesFile = "";
   let budget: number | undefined;
+  let force = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--out") out = args[++i] ?? out;
     else if (args[i] === "--target") target = args[++i] ?? "";
     else if (args[i] === "--prices") pricesFile = args[++i] ?? "";
     else if (args[i] === "--budget") budget = Number(args[++i]);
+    else if (args[i] === "--force") force = true;
   }
   if (!target) return usage();
   if (budget !== undefined && !(budget > 0)) { console.error("--budget needs a positive number of US dollars"); process.exit(2); }
-  const server = createProxy({ target, out, budgetUsd: budget, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
+  let server;
+  try {
+    server = createProxy({ target, out, force, budgetUsd: budget, prices: pricesFile ? { ...DEFAULT_PRICES, ...loadPrices(pricesFile) } : undefined });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
   server.listen(port, "127.0.0.1", () => {
     console.log(`Recording to ${out}`);
     console.log(`Point your app's base URL at http://127.0.0.1:${port} (forwarding to ${target}). Ctrl+C to stop.`);
@@ -354,8 +385,9 @@ usage:
   blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
   blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
-  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json] [--budget 5]
+  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json] [--budget 5] [--force]
   blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]
+  An existing output file is never overwritten unless you pass --force.
   blackreel --version
 
 Docs: https://github.com/eldouha1/blackreel`);
