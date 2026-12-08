@@ -12,6 +12,7 @@ import { shrink } from "./shrink.js";
 import { checkRules, validateRules } from "./assert.js";
 import { buildPlan, createMock } from "./mock.js";
 import { Watcher, liveRules } from "./watch.js";
+import { groupRuns, rank, formatRanking, SORT_KEYS } from "./prompts.js";
 import { buildReport, formatReport } from "./report.js";
 import { signFile, verifyChain } from "./sign.js";
 import { readdirSync } from "node:fs";
@@ -488,6 +489,31 @@ function watchCmd(args: string[]): number {
   return 0;
 }
 
+function promptsCmd(args: string[]): number {
+  const files: string[] = [];
+  let lang: "en" | "ar" = "en";
+  let json = false;
+  let sort: (typeof SORT_KEYS)[number] = "problems";
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--lang") { const v = args[++i]; if (v !== "en" && v !== "ar") { console.error("--lang must be en or ar"); return 2; } lang = v; }
+    else if (a === "--json") json = true;
+    else if (a === "--sort") { const v = args[++i] as any; if (!SORT_KEYS.includes(v)) { console.error(`--sort must be one of ${SORT_KEYS.join(", ")}`); return 2; } sort = v; }
+    else if (a.startsWith("--")) { console.error(`unknown option ${a}`); return 2; }
+    else files.push(a);
+  }
+  if (files.length === 0) { console.error("usage: blackreel prompts <file.bbx>... [--sort problems|errors|findings|cost|tokens|duration] [--lang ar] [--json]"); return 2; }
+  const runs: { file: string; events: Ev[] }[] = [];
+  for (const f of files) {
+    try { runs.push({ file: f, events: load(f) }); } catch (err) { console.error(`cannot read ${f}: ${err instanceof Error ? err.message : String(err)}`); return 2; }
+  }
+  const groups = rank(groupRuns(runs), sort);
+  if (json) { console.log(JSON.stringify(groups, null, 2)); return 0; }
+  console.log(`${runs.length} run(s), ${groups.length} system prompt version(s), sorted by ${sort} (best first)\n`);
+  console.log(formatRanking(groups, lang));
+  return 0;
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -572,6 +598,7 @@ else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code;
 else if (cmd === "diff" && rest[0] && rest[1]) process.exitCode = diff(rest[0], rest[1]);
 else if (cmd === "redact") redact(rest);
 else if (cmd === "proxy") proxy(rest);
+else if (cmd === "prompts") process.exitCode = promptsCmd(rest);
 else if (cmd === "watch") { const c = watchCmd(rest); if (c) process.exitCode = c; }
 else usage();
 
@@ -588,6 +615,7 @@ usage:
   blackreel report <file.bbx|dir>... [--json]
   blackreel sign|verify <file.bbx> [--key-env NAME]
   blackreel assert <file.bbx>... <rules.json>
+  blackreel prompts <file.bbx>... [--sort problems|errors|findings|cost|tokens|duration] [--lang ar] [--json]
   blackreel watch <file.bbx> [--rules rules.json] [--lang ar]
   blackreel mock <file.bbx> [--port 8788] [--loop]
   blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
