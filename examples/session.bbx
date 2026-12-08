@@ -1,0 +1,11 @@
+{"v": 1, "seq": 0, "t": "2026-12-08T09:00:00.000Z", "type": "session_start", "agent": "support-bot", "meta": {"model": "example-model", "note": "Example session, made up for the README"}}
+{"v": 1, "seq": 1, "t": "2026-12-08T09:00:01.000Z", "type": "prompt", "text": "Customer says order #4821 arrived broken. Please refund them."}
+{"v": 1, "seq": 2, "t": "2026-12-08T09:00:02.000Z", "type": "response", "text": "I'll look up the order first.", "model": "example-model", "tokensIn": 412, "tokensOut": 18, "costUsd": 0.0009}
+{"v": 1, "seq": 3, "t": "2026-12-08T09:00:03.000Z", "type": "tool_call", "name": "orders.lookup", "args": {"orderId": "4821"}}
+{"v": 1, "seq": 4, "t": "2026-12-08T09:00:04.000Z", "type": "tool_result", "name": "orders.lookup", "result": {"orderId": "4821", "total": 59.9, "status": "delivered", "paid": true}, "durationMs": 182}
+{"v": 1, "seq": 5, "t": "2026-12-08T09:00:05.000Z", "type": "tool_call", "name": "payments.refund", "args": {"orderId": "4821", "amount": 59.9}}
+{"v": 1, "seq": 6, "t": "2026-12-08T09:00:06.000Z", "type": "error", "message": "payments.refund: 429 rate limited, retry after 2s"}
+{"v": 1, "seq": 7, "t": "2026-12-08T09:00:09.000Z", "type": "tool_call", "name": "payments.refund", "args": {"orderId": "4821", "amount": 59.9}}
+{"v": 1, "seq": 8, "t": "2026-12-08T09:00:10.000Z", "type": "tool_result", "name": "payments.refund", "result": {"refundId": "rf_9910", "status": "pending"}, "durationMs": 931}
+{"v": 1, "seq": 9, "t": "2026-12-08T09:00:12.000Z", "type": "response", "text": "Done. I refunded $59.90 for order #4821 (refund rf_9910). It takes 3 to 5 days to show up on the card.", "model": "example-model", "tokensIn": 655, "tokensOut": 41, "costUsd": 0.0019}
+{"v": 1, "seq": 10, "t": "2026-12-08T09:00:13.000Z", "type": "session_end"}
