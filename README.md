@@ -2,6 +2,8 @@
 
 For developers building AI agents who want to know why an agent failed, without a server.
 
+[![npm](https://img.shields.io/npm/v/blackreel)](https://www.npmjs.com/package/blackreel) [![CI](https://github.com/eldouha1/blackreel/actions/workflows/ci.yml/badge.svg)](https://github.com/eldouha1/blackreel/actions/workflows/ci.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.
 
 ![blackreel example session: replay, diagnose, assert and shrink](docs/demo.svg)
@@ -38,6 +40,28 @@ Shrunk 11 events to 3. Wrote session.small.bbx.
 </details>
 
 _This is an example session made up for this README (a support bot refunding an order), not a recording of a real agent. The output is what blackreel really prints for that file (examples/session.bbx)._
+
+### A real run
+
+`examples/real-session.bbx` is a real recording, not made up. It was made with `blackreel proxy` in front of the free, keyless text.pollinations.ai endpoint (model name as reported by the endpoint: `gpt-6-luna-classic`, which I could not verify further), with a small support-bot prompt. The proxy captured two replies, then the third request hit the endpoint's free limit (1 reply per 45 seconds per IP) and failed with a real 402 error. One edit was made to the file: the local stack trace on the error line was removed. Nothing else was changed.
+
+```bash
+blackreel replay examples/real-session.bbx
+blackreel diagnose examples/real-session.bbx
+```
+
+```text
+16:06:25 session_start
+16:06:28 SYSTEM    You are a support bot for an online shop. Answer in one short sentence.
+16:06:28 USER      My order #4821 arrived broken. What should I do?
+16:06:29 AGENT     I’m sorry your order #4821 arrived broken—please send us a photo of the damage and packaging so we can arrange a replacement or refund.
+16:07:17 USER      How long does a refund take?
+16:07:23 AGENT     Once approved, refunds usually take 5–10 business days to appear, depending on your payment provider.
+16:07:23 USER      Thanks. Can you also check order #4822?
+16:07:23 ERROR     upstream 402: Free limit reached: 1 reply every 45 seconds per IP. ...
+```
+
+This is one short run against one free endpoint. It shows the proxy recording a real model, not that it works with every provider. Cost shows as $0 because that endpoint is not in the price table.
 
 > Status: early MVP (v0.7). The file format and the recorder API may change.
 
