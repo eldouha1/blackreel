@@ -4,6 +4,8 @@ import { validateFile } from "./validate.js";
 import { createProxy } from "./proxy.js";
 import { diffSessions, signature } from "./diff.js";
 import { runTest } from "./retest.js";
+import { exportHtml } from "./export.js";
+import { writeFileSync } from "node:fs";
 import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
 import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
 
@@ -215,6 +217,24 @@ async function testCmd(args: string[]): Promise<number> {
   return r.changed > 0 || r.errors > 0 ? 1 : 0;
 }
 
+function exportCmd(args: string[]): number {
+  const file = args[0];
+  let html = false;
+  let out = "";
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === "--html") html = true;
+    else if (args[i] === "--out") out = args[++i] ?? "";
+    else { console.error(`unknown option ${args[i]}`); return 2; }
+  }
+  if (!file || !html) { console.error("usage: blackreel export <file.bbx> --html [--out file.html]"); return 2; }
+  const problems = validateFile(file);
+  if (problems.length) { console.error(`Not a valid .bbx file:\n  ${problems.slice(0, 5).join("\n  ")}`); return 1; }
+  const dest = out || file.replace(/\.bbx$/, "") + ".html";
+  writeFileSync(dest, exportHtml(load(file), file.split("/").pop() ?? file));
+  console.log(`Wrote ${dest} (one file, no network needed). Open it in a browser.`);
+  return 0;
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -274,6 +294,7 @@ if (cmd === "--version" || cmd === "-v" || cmd === "version") {
   else replay(file, opts);
 } else if (cmd === "summary" && rest[0]) summary(rest[0]);
 else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else if (cmd === "export") process.exitCode = exportCmd(rest);
 else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code; });
 else if (cmd === "diff" && rest[0] && rest[1]) process.exitCode = diff(rest[0], rest[1]);
 else if (cmd === "redact") redact(rest);
@@ -288,6 +309,7 @@ usage:
   blackreel summary <file.bbx>
   blackreel validate <file.bbx>
   blackreel diff <a.bbx> <b.bbx>
+  blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
   blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
   blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]
