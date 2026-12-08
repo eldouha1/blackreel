@@ -209,3 +209,43 @@ test("a local target (Ollama) is recorded as free", async () => {
   await s.done();
   assert.equal(read(s.out).find((e) => e.type === "response").costUsd, 0);
 });
+
+test("budget: warns near the limit and refuses requests once it is reached", async () => {
+  const up = fakeUpstream();
+  const upPort = await listen(up.server);
+  const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "b.bbx");
+  const warnings: string[] = [];
+  // each call costs 5 in * $1 + 2 out * $2 = $9 with this table
+  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out, prices: { "gpt-x": { input: 1000000, output: 2000000 } }, free: false, budgetUsd: 20, onWarn: (m) => warnings.push(m) });
+  const port = await listen(proxy);
+  const body = { model: "gpt-x", messages: [{ role: "user", content: "hello" }] };
+  assert.equal((await post(port, "/v1/chat/completions", body)).status, 200); // $9
+  assert.equal((await post(port, "/v1/chat/completions", body)).status, 200); // $18, over 80%
+  assert.equal(warnings.length, 1);
+  assert.equal((await post(port, "/v1/chat/completions", body)).status, 200); // $27, now over
+  const refused = await post(port, "/v1/chat/completions", body);
+  assert.equal(refused.status, 429);
+  assert.equal(((await refused.json()) as any).error.type, "budget_exceeded");
+  await close(proxy);
+  await close(up.server);
+  assert.equal(up.seen.length, 3);
+  const ev = read(out);
+  assert.ok(ev.some((e) => e.type === "error" && /budget/.test(e.message)));
+  assert.ok(warnings.some((w) => /reached/.test(w)));
+  assert.deepEqual(validateFile(out), []);
+});
+
+test("budget: warns once when a model has no known price", async () => {
+  const up = fakeUpstream();
+  const upPort = await listen(up.server);
+  const out = join(mkdtempSync(join(tmpdir(), "bbx-")), "u.bbx");
+  const warnings: string[] = [];
+  const proxy = createProxy({ target: `http://127.0.0.1:${upPort}`, out, free: false, budgetUsd: 1, onWarn: (m) => warnings.push(m) });
+  const port = await listen(proxy);
+  const body = { model: "gpt-x", messages: [{ role: "user", content: "hello" }] };
+  await post(port, "/v1/chat/completions", body);
+  await post(port, "/v1/chat/completions", body);
+  await close(proxy);
+  await close(up.server);
+  assert.equal(warnings.filter((w) => /no price known/.test(w)).length, 1);
+});
