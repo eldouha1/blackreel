@@ -1,4 +1,5 @@
 import { appendFileSync, writeFileSync } from "node:fs";
+import { guardOverwrite } from "./safe.js";
 
 export interface CostInfo {
   costUsd?: number;
@@ -10,7 +11,9 @@ export interface CostInfo {
 export class Recorder {
   private seq = 0;
 
-  constructor(private path: string, opts: { agent: string; meta?: object }) {
+  /** An existing file is never overwritten unless `overwrite` is true. */
+  constructor(private path: string, opts: { agent: string; meta?: object; overwrite?: boolean }) {
+    guardOverwrite(path, opts.overwrite);
     writeFileSync(path, "");
     this.write("session_start", { agent: opts.agent, meta: opts.meta });
   }
@@ -20,6 +23,7 @@ export class Recorder {
     appendFileSync(this.path, JSON.stringify(event) + "\n");
   }
 
+  tools(defs: unknown[]) { this.write("tools", { defs }); }
   prompt(text: string, role?: "system" | "user") { this.write("prompt", role ? { text, role } : { text }); }
   response(text: string, info: CostInfo = {}) { this.write("response", { text, ...info }); }
   toolCall(name: string, args: unknown, id?: string) { this.write("tool_call", id ? { name, args, id } : { name, args }); }
