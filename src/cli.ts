@@ -9,6 +9,8 @@ import { exportHtml } from "./export.js";
 import { forkSession } from "./fork.js";
 import { diagnose, describe } from "./diagnose.js";
 import { shrink } from "./shrink.js";
+import { checkRules, validateRules } from "./assert.js";
+import { buildPlan, createMock } from "./mock.js";
 import { buildReport, formatReport } from "./report.js";
 import { signFile, verifyChain } from "./sign.js";
 import { readdirSync } from "node:fs";
@@ -398,6 +400,48 @@ function signCmd(args: string[], verify: boolean): number {
   }
 }
 
+function assertCmd(args: string[]): number {
+  const ri = args.indexOf("--rules");
+  const pos = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--rules");
+  const rf = ri >= 0 ? args[ri + 1] : pos[pos.length - 1];
+  const files = ri >= 0 ? pos : pos.slice(0, -1);
+  if (files.length === 0 || !rf) { console.error("usage: blackreel assert <file.bbx>... <rules.json>   (or --rules rules.json)"); return 2; }
+  let rules: unknown;
+  try { rules = JSON.parse(readFileSync(rf, "utf8")); } catch (err) { console.error(`cannot read ${rf}: ${err instanceof Error ? err.message : String(err)}`); return 2; }
+  const bad = validateRules(rules);
+  if (bad.length) { console.error(bad.join("\n")); return 2; }
+  let failed = 0;
+  for (const f of files) {
+    console.log(f);
+    for (const r of checkRules(load(f), rules as any)) {
+      if (!r.ok) failed++;
+      console.log(`  ${r.ok ? "PASS" : "FAIL"}  ${r.rule}  (${r.detail})`);
+    }
+  }
+  console.log(failed ? `\n${failed} rule(s) failed` : "\nall rules passed");
+  return failed ? 1 : 0;
+}
+
+function mockCmd(args: string[]): number {
+  const file = args[0];
+  let port = 8788;
+  let loop = false;
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === "--port") port = Number(args[++i]);
+    else if (args[i] === "--loop") loop = true;
+    else { console.error(`unknown option ${args[i]}`); return 2; }
+  }
+  if (!file) { console.error("usage: blackreel mock <file.bbx> [--port 8788] [--loop]"); return 2; }
+  const plan = buildPlan(load(file));
+  if (plan.steps.length === 0) { console.error("that recording has no model replies to serve"); return 1; }
+  const server = createMock({ plan, onExhausted: loop ? "loop" : "error" });
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`blackreel mock on http://127.0.0.1:${port} serving ${plan.steps.length} recorded replies and ${plan.results.length} tool results from ${file}`);
+    console.log("Point your agent's base URL here. Replies come back in recorded order and ignore what the request says. Tool results: POST /__blackreel/tool {name,args}.");
+  });
+  return 0;
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -474,6 +518,8 @@ else if (cmd === "shrink") process.exitCode = shrinkCmd(rest);
 else if (cmd === "report") process.exitCode = reportCmd(rest);
 else if (cmd === "sign") process.exitCode = signCmd(rest, false);
 else if (cmd === "verify") process.exitCode = signCmd(rest, true);
+else if (cmd === "assert") process.exitCode = assertCmd(rest);
+else if (cmd === "mock") process.exitCode = mockCmd(rest);
 else if (cmd === "fork") forkCmd(rest).then((code) => { process.exitCode = code; });
 else if (cmd === "export") process.exitCode = exportCmd(rest);
 else if (cmd === "test") testCmd(rest).then((code) => { process.exitCode = code; });
@@ -494,6 +540,8 @@ usage:
   blackreel shrink <file.bbx> (--error <regex> | --finding <code>) [--out small.bbx]
   blackreel report <file.bbx|dir>... [--json]
   blackreel sign|verify <file.bbx> [--key-env NAME]
+  blackreel assert <file.bbx>... <rules.json>
+  blackreel mock <file.bbx> [--port 8788] [--loop]
   blackreel fork <file.bbx> --at <seq> [--edit "new message"] [--run --target <url>] [--out fork.bbx]
   blackreel export <file.bbx> --html [--out file.html]
   blackreel test <file.bbx> --target <https://api.openai.com> [--model M] [--system-file F] [--replace "a=>b"] [--similar 0.8] [--out new.bbx]
@@ -504,4 +552,4 @@ usage:
 
 Docs: https://github.com/eldouha1/blackreel`);
   process.exit(code);
-}
+                                            }
