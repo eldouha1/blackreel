@@ -18,6 +18,7 @@ A `.bbx` file is UTF-8 JSONL: one JSON object per line, in order.
 - `response`: `text`, optional `costUsd`, `tokensIn`, `tokensOut`, `model`
 - `tool_call`: `name`, `args`, optional `id` (links a call to its later `tool_result` in proxy recordings)
 - `tool_result`: `name`, `result`, optional `durationMs`
+- `tools`: `defs` (array of the tool definitions sent to the model, as the API received them; the proxy writes one when they first appear or change)
 - `error`: `message`, optional `stack`
 - `session_end`
 
