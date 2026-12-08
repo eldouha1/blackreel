@@ -24,3 +24,4 @@ export type { Rule as AssertRule, RuleResult } from "./assert.js";
 export { buildPlan, createMock } from "./mock.js";
 
 export { Watcher } from "./watch.js";
+export { groupRuns, rank as rankPrompts } from "./prompts.js";
