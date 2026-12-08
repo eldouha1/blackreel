@@ -229,11 +229,11 @@ else usage();
 
 function usage() {
   console.log(`usage:
-  blackbox replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
-  blackbox summary <file.bbx>
-  blackbox validate <file.bbx>
-  blackbox diff <a.bbx> <b.bbx>
-  blackbox proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
-  blackbox redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]`);
+  blackreel replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
+  blackreel summary <file.bbx>
+  blackreel validate <file.bbx>
+  blackreel diff <a.bbx> <b.bbx>
+  blackreel proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
+  blackreel redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]`);
   process.exit(1);
 }
