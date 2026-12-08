@@ -1,5 +1,6 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { Recorder } from "./recorder.js";
+import { computeCost, DEFAULT_PRICES, PriceTable } from "./pricing.js";
 
 export interface ProxyOptions {
   /** Upstream base URL, for example https://api.openai.com */
@@ -7,6 +8,8 @@ export interface ProxyOptions {
   /** Path of the .bbx file to write */
   out: string;
   agent?: string;
+  /** USD per 1M tokens by model. Defaults to the built-in table. */
+  prices?: PriceTable;
 }
 
 interface Parsed {
@@ -120,10 +123,12 @@ export function parseSse(raw: string): Parsed {
   return out;
 }
 
-function record(rec: Recorder, reqBody: any, parsed: Parsed) {
+function record(rec: Recorder, reqBody: any, parsed: Parsed, prices: PriceTable) {
   for (const t of parsed.tools) rec.toolCall(t.name, t.args);
+  const model = parsed.model ?? reqBody?.model;
   rec.response(parsed.text, {
-    model: parsed.model ?? reqBody?.model,
+    model,
+    costUsd: computeCost(model, parsed.tokensIn, parsed.tokensOut, prices),
     tokensIn: parsed.tokensIn,
     tokensOut: parsed.tokensOut,
   });
@@ -148,6 +153,7 @@ const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-e
  * are forwarded but never recorded.
  */
 export function createProxy(opts: ProxyOptions): Server {
+  const prices = opts.prices ?? DEFAULT_PRICES;
   const target = opts.target.replace(/\/+$/, "");
   const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target } });
 
@@ -198,10 +204,10 @@ export function createProxy(opts: ProxyOptions): Server {
         const j: any = safeJson(text);
         rec.error(new Error(`upstream ${upstream.status}: ${j?.error?.message ?? (typeof j === "string" ? j.slice(0, 300) : "error")}`));
       } else if (isSse) {
-        record(rec, reqJson, parseSse(text));
+        record(rec, reqJson, parseSse(text), prices);
       } else if (prompt !== undefined) {
         const j = safeJson(text);
-        if (typeof j === "object" && j) record(rec, reqJson, parseJsonResponse(j));
+        if (typeof j === "object" && j) record(rec, reqJson, parseJsonResponse(j), prices);
       }
     } catch (err) {
       rec.error(err);
