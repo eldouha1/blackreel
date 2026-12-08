@@ -24,6 +24,23 @@ export class Recorder {
   response(text: string, info: CostInfo = {}) { this.write("response", { text, ...info }); }
   toolCall(name: string, args: unknown) { this.write("tool_call", { name, args }); }
   toolResult(name: string, result: unknown) { this.write("tool_result", { name, result }); }
+  /**
+   * Run a tool function and record the call, the result (or error) and how long it took.
+   * The original error is re-thrown, so your agent behaves the same.
+   */
+  async wrap<T>(name: string, args: unknown, fn: () => Promise<T> | T): Promise<T> {
+    this.toolCall(name, args);
+    const start = Date.now();
+    try {
+      const result = await fn();
+      this.write("tool_result", { name, result, durationMs: Date.now() - start });
+      return result;
+    } catch (err) {
+      this.error(err);
+      throw err;
+    }
+  }
+
   error(err: unknown) {
     const e = err instanceof Error ? err : new Error(String(err));
     this.write("error", { message: e.message, stack: e.stack });
