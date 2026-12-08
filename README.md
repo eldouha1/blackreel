@@ -10,13 +10,24 @@ When an AI agent goes wrong, you usually have scattered logs and a guess. blackb
 
 Unlike hosted tracing platforms, the recording is a single file you own. No account, no server.
 
-## Install
+## Try it in 5 minutes
+
+No account and no API key needed. You need Node 20 or newer.
 
 ```bash
-npm install -g blackbox-ai
+git clone https://github.com/eldouha1/blackbox-ai.git
+cd blackbox-ai
+npm install && npm run build
+npm link            # gives you the `blackbox` command (or use `node dist/cli.js` instead)
+
+blackbox replay examples/session.bbx      # watch an example agent session step by step
+blackbox summary examples/session.bbx     # events, total cost, errors
+blackbox replay examples/session.bbx --only tool_call,error
 ```
 
-(Not published yet. For now: clone the repo, `npm install`, `npm run build`.)
+`examples/session.bbx` is a made-up support agent that looks up an order, hits a rate limit on the refund call, retries and succeeds. Open it in any editor: it is just one JSON object per line.
+
+Then record your own agent, either with the [recorder API](#use) or with [proxy mode](#proxy-mode-no-code-changes), which needs no code changes.
 
 ## Use
 
