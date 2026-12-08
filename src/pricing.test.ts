@@ -20,3 +20,9 @@ test("returns undefined for unknown models or missing tokens", () => {
 test("custom table overrides", () => {
   assert.equal(computeCost("my-model", 1_000_000, 0, { "my-model": { input: 3, output: 6 } }), 3);
 });
+
+test("OpenRouter style ids and Gemini models resolve", () => {
+  assert.equal(findPrice("openai/gpt-4o", DEFAULT_PRICES)?.input, 2.5);
+  assert.equal(findPrice("google/gemini-2.5-pro:free", DEFAULT_PRICES)?.output, 10);
+  assert.equal(findPrice("gemini-2.5-flash-lite", DEFAULT_PRICES)?.input, 0.1);
+});
