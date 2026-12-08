@@ -2,6 +2,7 @@
 import { readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { validateFile } from "./validate.js";
 import { createProxy } from "./proxy.js";
+import { diffSessions, signature } from "./diff.js";
 import { DEFAULT_PRICES, loadPrices } from "./pricing.js";
 import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
 
@@ -117,6 +118,56 @@ function summary(path: string) {
   console.log("errors:", counts["error"] ?? 0);
 }
 
+function diff(a: string, b: string): number {
+  const r = diffSessions(load(a), load(b));
+  const row = (label: string, x: number | string, y: number | string) => {
+    const mark = String(x) === String(y) ? " " : "*";
+    console.log(`${mark} ${label.padEnd(14)} ${String(x).padStart(10)} ${String(y).padStart(10)}`);
+  };
+  console.log(`  ${"".padEnd(14)} ${"A".padStart(10)} ${"B".padStart(10)}`);
+  row("events", r.a.events, r.b.events);
+  row("responses", r.a.responses, r.b.responses);
+  row("tool calls", r.a.toolCalls, r.b.toolCalls);
+  row("errors", r.a.errors, r.b.errors);
+  row("tokens in", r.a.tokensIn, r.b.tokensIn);
+  row("tokens out", r.a.tokensOut, r.b.tokensOut);
+  row("cost (USD)", r.a.costUsd.toFixed(4), r.b.costUsd.toFixed(4));
+  if (r.a.durationMs !== undefined && r.b.durationMs !== undefined) {
+    row("duration (s)", (r.a.durationMs / 1000).toFixed(1), (r.b.durationMs / 1000).toFixed(1));
+  }
+  console.log("");
+  if (r.identical) {
+    console.log("Same steps in both sessions (timestamps and durations ignored).");
+    return 0;
+  }
+  const short = (e: Ev) => {
+    const sig = signature(e).replace(/\n/g, " ");
+    return sig.length > 110 ? sig.slice(0, 107) + "..." : sig;
+  };
+  // Collapse runs of unchanged steps so the differences stand out.
+  let run: typeof r.lines = [];
+  const flush = () => {
+    if (run.length > 2) {
+      console.log(`  ... ${run.length} unchanged steps`);
+    } else {
+      for (const l of run) console.log(`  ${short(l.ev)}`);
+    }
+    run = [];
+  };
+  for (const l of r.lines) {
+    if (l.op === "=") {
+      run.push(l);
+      continue;
+    }
+    flush();
+    const text = `${l.op} ${short(l.ev)}`;
+    console.log(USE_COLOR ? `\x1b[${l.op === "-" ? "31" : "32"}m${text}\x1b[0m` : text);
+  }
+  flush();
+  console.log("\n- only in A, + only in B");
+  return 1;
+}
+
 function validate(path: string) {
   const problems = validateFile(path);
   if (problems.length === 0) {
@@ -171,6 +222,7 @@ if (cmd === "replay") {
   else replay(file, opts);
 } else if (cmd === "summary" && rest[0]) summary(rest[0]);
 else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else if (cmd === "diff" && rest[0] && rest[1]) process.exitCode = diff(rest[0], rest[1]);
 else if (cmd === "redact") redact(rest);
 else if (cmd === "proxy") proxy(rest);
 else usage();
@@ -180,6 +232,7 @@ function usage() {
   blackbox replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
   blackbox summary <file.bbx>
   blackbox validate <file.bbx>
+  blackbox diff <a.bbx> <b.bbx>
   blackbox proxy --target <https://api.openai.com> [--port 8787] [--out session.bbx] [--prices prices.json]
   blackbox redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]`);
   process.exit(1);
