@@ -64,6 +64,23 @@ blackbox proxy --target https://api.openai.com --port 8787 --out session.bbx
 
 Point your app's base URL at `http://127.0.0.1:8787` (for Anthropic use `--target https://api.anthropic.com`). Requests are forwarded as they are, streaming works, and the prompt, tool calls, token counts and errors are written to the file. Your API key is forwarded but never recorded. Supports OpenAI chat completions and Anthropic messages.
 
+## How it compares
+
+Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
+
+| | blackbox-ai | LangSmith | Langfuse | Helicone | Phoenix |
+|---|---|---|---|---|---|
+| Needs a server or account | No, a local `.bbx` file | Hosted account; self-hosting is an Enterprise add-on | Cloud, or self-host | Cloud, or self-host | Self-host, or Arize cloud |
+| License | MIT | Closed | MIT (except `ee` folders) | Apache 2.0 | Elastic License 2.0 |
+| Dashboards, evals, team features | No | Yes | Yes | Yes | Yes |
+| Maturity | Early, v0.1 | Established | Established | Established | Established |
+
+If you need a team dashboard, evals or long-term storage, use one of them. If you want to record one agent run, read it in a terminal and send the file to a teammate, this is for that. Details were checked against each project's own site and may change.
+
+## Name
+
+This project has no affiliation with Blackbox AI (blackbox.ai), the coding assistant company. It is an independent open-source tool.
+
 ## Sharing safely
 
 `blackbox redact in.bbx out.bbx` replaces common secrets (OpenAI, Anthropic, GitHub, AWS, Google, Slack keys, JWTs, Bearer tokens, private keys) with `[REDACTED:<type>]`. Add `--emails` to hide email addresses and `--rules rules.json` for your own patterns (`[{ "name": "customer", "pattern": "cust_[0-9]+" }]`). Redaction is pattern-based, so read the output before you share it.
