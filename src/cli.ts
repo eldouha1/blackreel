@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { validateFile } from "./validate.js";
+import { DEFAULT_RULES, EMAIL_RULE, loadRules, redactFile } from "./redact.js";
 
 type Ev = { seq: number; t: string; type: string; [k: string]: any };
 
@@ -125,6 +126,22 @@ function validate(path: string) {
   process.exit(2);
 }
 
+function redact(args: string[]) {
+  const files: string[] = [];
+  const rules = [...DEFAULT_RULES];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--emails") rules.push(EMAIL_RULE);
+    else if (args[i] === "--rules") rules.push(...loadRules(args[++i] ?? ""));
+    else files.push(args[i]);
+  }
+  const [input, output] = files;
+  if (!input || !output) return usage();
+  const res = redactFile(input, output, rules);
+  console.log(`Wrote ${output}: ${res.count} value(s) redacted`);
+  for (const [name, n] of Object.entries(res.byRule)) console.log(`  ${name}: ${n}`);
+  console.log("Review the output before sharing. Redaction is pattern-based and can miss secrets.");
+}
+
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "replay") {
   const { file, opts } = parseReplayArgs(rest);
@@ -132,12 +149,14 @@ if (cmd === "replay") {
   else replay(file, opts);
 } else if (cmd === "summary" && rest[0]) summary(rest[0]);
 else if (cmd === "validate" && rest[0]) validate(rest[0]);
+else if (cmd === "redact") redact(rest);
 else usage();
 
 function usage() {
   console.log(`usage:
   blackbox replay <file.bbx> [--only prompt,tool_call,error] [--max N | --full] [--follow]
   blackbox summary <file.bbx>
-  blackbox validate <file.bbx>`);
+  blackbox validate <file.bbx>
+  blackbox redact <in.bbx> <out.bbx> [--emails] [--rules rules.json]`);
   process.exit(1);
 }
