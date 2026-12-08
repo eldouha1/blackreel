@@ -1,6 +1,12 @@
 # blackreel
 
+For developers building AI agents who want to know why an agent failed, without a server.
+
 Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.
+
+![blackreel example session: replay, diagnose, assert and shrink](docs/demo.svg)
+
+<details><summary>Same output as text</summary>
 
 ```text
 $ blackreel replay session.bbx
@@ -28,6 +34,8 @@ $ blackreel assert session.bbx rules.json
 $ blackreel shrink session.bbx --finding rate_limit
 Shrunk 11 events to 3. Wrote session.small.bbx.
 ```
+
+</details>
 
 _This is an example session made up for this README (a support bot refunding an order), not a recording of a real agent. The output is what blackreel really prints for that file (examples/session.bbx)._
 
