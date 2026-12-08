@@ -125,6 +125,44 @@ Copies a recording up to just before step `--at` (the step numbers are the `seq`
 - `diff` trims the common start and end of two sessions, then uses a normal table diff for small middles and a Myers diff (up to 2000 differences) for big ones. If two long sessions differ in more than 2000 places it shows the whole middle as removed and added instead of aligning it. Changed prompts, responses and errors also get a word-level line (`[-old-] {+new+}`), skipped over 600 words.
 - The proxy now records the tool definitions it sees (a `tools` event). `test` sends them to the model and compares the tool calls it makes (name and arguments, key order ignored) with the recorded ones. Recordings made before this have no definitions, so their tool steps are still skipped. Tool results come from the recording, they are not re-run.
 
+## Find out what went wrong
+
+```bash
+blackreel diagnose session.bbx
+blackreel diagnose session.bbx --lang ar
+```
+
+Prints one line per problem it can see in the file, with the step it starts at. `--lang ar` prints Arabic, `--json` prints the raw findings, and the exit code is 1 when something was found. The checks are fixed rules, no model is asked, so the same file always gives the same answer: the same tool call with the same arguments 3+ times (loop), a 429 or rate-limit error and whether the agent retried, an error that mentions the context limit, a tool that is not in the recorded tool list or arguments that do not match its definition (only for recordings that include tool definitions), one reply costing 4x the median, and any other error. It finds patterns, not reasons it cannot see: it does not read prompts to decide the model "misunderstood", and the Arabic text is a translation of the same fixed sentences, so tell me if a phrase reads wrong.
+
+## Shrink a recording to the part that matters
+
+```bash
+blackreel shrink session.bbx --error "rate limit" --out small.bbx
+blackreel shrink session.bbx --finding loop
+```
+
+Cuts a recording down to a small set of events for which a rule is still true: an error whose message matches a regex (`--error`) or a `diagnose` problem (`--finding`). It uses delta debugging, so the result is minimal in the sense that removing any one more event breaks the rule. Same file and rule, same result. Limit: the rule is checked on the recorded events only. The agent and the model are not re-run, because model replies are not deterministic, so this makes a short bug report, not a proof that a shorter run would fail the same way. The first and last events (start and end) are always kept.
+
+## Many sessions at once
+
+```bash
+blackreel report logs/            # every .bbx in a folder
+blackreel report a.bbx b.bbx --json
+```
+
+Totals for sessions, events, tool calls, errors, tokens and cost, which `diagnose` problems show up in how many sessions, the most used tools, and the costliest sessions.
+
+## Tamper check
+
+```bash
+blackreel sign session.bbx                      # writes session.bbx.chain.json
+blackreel verify session.bbx
+BLACKREEL_KEY=... blackreel sign session.bbx --key-env BLACKREEL_KEY --force
+BLACKREEL_KEY=... blackreel verify session.bbx --key-env BLACKREEL_KEY
+```
+
+Chains the SHA-256 of every line so each value depends on all lines before it, and stores the final value next to the file. Without a key this is NOT a signature: it catches accidental or careless edits, but anyone who edits the file can also recompute the chain file. With a key (HMAC-SHA256) only someone who holds the key can produce a matching chain, but that is a shared secret, not a public-key signature, so whoever can verify can also forge. Keep the chain file somewhere the editor cannot reach if you rely on it.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
