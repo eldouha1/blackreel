@@ -13,6 +13,10 @@ export interface ProxyOptions {
   prices?: PriceTable;
   /** Record cost as 0. Defaults to true when the target is on this machine (for example Ollama). */
   free?: boolean;
+  /** Stop forwarding requests once this many USD have been spent in this session. */
+  budgetUsd?: number;
+  /** Called with budget warnings. Defaults to printing on stderr. */
+  onWarn?: (message: string) => void;
 }
 
 interface Parsed {
@@ -207,6 +211,11 @@ interface Ctx {
   free: boolean;
   toolNames: Map<string, string>;
   lastSystem?: string;
+  spent: number;
+  budget?: number;
+  warned80: boolean;
+  warnedUnknown: boolean;
+  warn: (m: string) => void;
 }
 
 function recordRequest(ctx: Ctx, body: any) {
@@ -231,6 +240,19 @@ function record(ctx: Ctx, reqBody: any, parsed: Parsed) {
   }
   const model = parsed.model ?? reqBody?.model;
   const costUsd = parsed.cost ?? (ctx.free ? 0 : computeCost(model, parsed.tokensIn, parsed.tokensOut, ctx.prices));
+  if (costUsd !== undefined) {
+    ctx.spent += costUsd;
+    if (ctx.budget !== undefined && !ctx.warned80 && ctx.spent >= ctx.budget * 0.8 && ctx.spent < ctx.budget) {
+      ctx.warned80 = true;
+      ctx.warn(`blackreel: $${ctx.spent.toFixed(4)} of the $${ctx.budget} budget used (80%).`);
+    }
+    if (ctx.budget !== undefined && ctx.spent >= ctx.budget) {
+      ctx.warn(`blackreel: budget of $${ctx.budget} reached ($${ctx.spent.toFixed(4)} spent). Further requests will be refused.`);
+    }
+  } else if (ctx.budget !== undefined && !ctx.warnedUnknown) {
+    ctx.warnedUnknown = true;
+    ctx.warn(`blackreel: no price known for model "${model ?? "unknown"}", so its cost is not counted against the budget. Add it with --prices.`);
+  }
   ctx.rec.response(parsed.text, { model, costUsd, tokensIn: parsed.tokensIn, tokensOut: parsed.tokensOut });
 }
 
@@ -259,7 +281,7 @@ export function createProxy(opts: ProxyOptions): Server {
   const rec = new Recorder(opts.out, { agent: opts.agent ?? "proxy", meta: { target } });
   const host = (() => { try { return new URL(target).hostname; } catch { return ""; } })();
   const local = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
-  const ctx: Ctx = { rec, prices: opts.prices ?? DEFAULT_PRICES, free: opts.free ?? local, toolNames: new Map() };
+  const ctx: Ctx = { rec, prices: opts.prices ?? DEFAULT_PRICES, free: opts.free ?? local, toolNames: new Map(), spent: 0, budget: opts.budgetUsd, warned80: false, warnedUnknown: false, warn: opts.onWarn ?? ((m) => console.error(m)) };
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     let body: Buffer = Buffer.alloc(0);
@@ -276,6 +298,13 @@ export function createProxy(opts: ProxyOptions): Server {
         } catch {
           /* not JSON, just forward it */
         }
+      }
+      if (ctx.budget !== undefined && ctx.spent >= ctx.budget) {
+        const msg = `blackreel budget of $${ctx.budget} reached ($${ctx.spent.toFixed(4)} spent). Request not sent.`;
+        rec.error(new Error(msg));
+        res.writeHead(429, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: msg, type: "budget_exceeded", code: "blackreel_budget" } }));
+        return;
       }
       recordRequest(ctx, reqJson);
 
