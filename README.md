@@ -23,6 +23,7 @@ cd blackbox-ai
 blackbox replay examples/session.bbx      # watch an example agent session step by step
 blackbox summary examples/session.bbx     # events, total cost, errors
 blackbox replay examples/session.bbx --only tool_call,error
+blackbox diff examples/session.bbx examples/session-b.bbx   # compare two runs
 ```
 
 To build from source instead: `npm install && npm run build && npm link`.
@@ -75,6 +76,14 @@ blackbox proxy --target https://api.openai.com --prices prices.json
 
 Costs are list prices for input and output tokens only. Cached-token discounts and batch pricing are not applied.
 
+## Compare two runs
+
+```bash
+blackbox diff before.bbx after.bbx
+```
+
+Shows a side-by-side table (events, tool calls, errors, tokens, cost, duration) and then the steps that differ, with unchanged steps collapsed. `-` is only in the first file and `+` only in the second. Steps match on type and content; timestamps and durations are ignored. Exit code is 0 when the steps are the same and 1 when they differ, so you can use it in scripts. Try it on the two example files in `examples/`.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
@@ -108,7 +117,8 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] Replay colors, filters and `--follow`
 - [x] Tests and CI
 - [x] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
-- [ ] Web viewer (timeline, diff, search)
+- [x] `blackbox diff` to compare two sessions
+- [ ] Web viewer (timeline, search)
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackbox redact`)
 
