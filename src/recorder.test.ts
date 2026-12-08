@@ -51,3 +51,10 @@ test("validator reports bad files", () => {
   const problems = validateFile(f);
   assert.ok(problems.some((p) => p.includes("invalid JSON")));
 });
+
+test("recorder refuses to overwrite an existing file unless asked", () => {
+  const f = join(mkdtempSync(join(tmpdir(), "bbx-")), "keep.bbx");
+  new Recorder(f, { agent: "t" }).close();
+  assert.throws(() => new Recorder(f, { agent: "t" }), /already exists/);
+  new Recorder(f, { agent: "t", overwrite: true }).close();
+});
