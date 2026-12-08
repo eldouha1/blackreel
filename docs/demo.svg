@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="550" viewBox="0 0 980 550" font-family="Menlo,Consolas,monospace" font-size="14">
+<rect width="980" height="550" rx="8" fill="#0d1117"/><rect width="980" height="28" rx="8" fill="#161b22"/>
+<circle cx="16" cy="14" r="5" fill="#ff5f56"/><circle cx="34" cy="14" r="5" fill="#ffbd2e"/><circle cx="52" cy="14" r="5" fill="#27c93f"/>
+<text x="490" y="19" fill="#8b949e" text-anchor="middle" font-size="12">EXAMPLE session (made up for this README, not a real agent)</text>
+<text x="16" y="52" fill="#58a6ff" xml:space="preserve" opacity="0">$ blackreel replay session.bbx<set attributeName="opacity" to="1" begin="1.30s" fill="freeze"/></text>
+<text x="16" y="72" fill="#8b949e" xml:space="preserve" opacity="0">session_start<set attributeName="opacity" to="1" begin="1.55s" fill="freeze"/></text>
+<text x="16" y="92" fill="#8b949e" xml:space="preserve" opacity="0">USER      Customer says order #4821 arrived broken. Please refund them.<set attributeName="opacity" to="1" begin="1.80s" fill="freeze"/></text>
+<text x="16" y="112" fill="#8b949e" xml:space="preserve" opacity="0">AGENT     I&#x27;ll look up the order first.  [$0.0009]<set attributeName="opacity" to="1" begin="2.05s" fill="freeze"/></text>
+<text x="16" y="132" fill="#8b949e" xml:space="preserve" opacity="0">TOOL -&gt;  orders.lookup {&quot;orderId&quot;:&quot;4821&quot;}<set attributeName="opacity" to="1" begin="2.30s" fill="freeze"/></text>
+<text x="16" y="152" fill="#8b949e" xml:space="preserve" opacity="0">TOOL &lt;-  orders.lookup {&quot;orderId&quot;:&quot;4821&quot;,&quot;total&quot;:59.9,&quot;status&quot;:&quot;delivered&quot;,&quot;paid&quot;:true}  (182 ms)<set attributeName="opacity" to="1" begin="2.55s" fill="freeze"/></text>
+<text x="16" y="172" fill="#8b949e" xml:space="preserve" opacity="0">TOOL -&gt;  payments.refund {&quot;orderId&quot;:&quot;4821&quot;,&quot;amount&quot;:59.9}<set attributeName="opacity" to="1" begin="2.80s" fill="freeze"/></text>
+<text x="16" y="192" fill="#f85149" xml:space="preserve" opacity="0">ERROR     payments.refund: 429 rate limited, retry after 2s<set attributeName="opacity" to="1" begin="3.05s" fill="freeze"/></text>
+<text x="16" y="212" fill="#8b949e" xml:space="preserve" opacity="0">TOOL -&gt;  payments.refund {&quot;orderId&quot;:&quot;4821&quot;,&quot;amount&quot;:59.9}<set attributeName="opacity" to="1" begin="3.30s" fill="freeze"/></text>
+<text x="16" y="232" fill="#8b949e" xml:space="preserve" opacity="0">TOOL &lt;-  payments.refund {&quot;refundId&quot;:&quot;rf_9910&quot;,&quot;status&quot;:&quot;pending&quot;}  (931 ms)<set attributeName="opacity" to="1" begin="3.55s" fill="freeze"/></text>
+<text x="16" y="252" fill="#8b949e" xml:space="preserve" opacity="0">AGENT     Done. I refunded $59.90 for order #4821 (refund rf_9910). It takes 3 to 5 days to show up on the card.  [$0.0019]<set attributeName="opacity" to="1" begin="3.80s" fill="freeze"/></text>
+<text x="16" y="272" fill="#8b949e" xml:space="preserve" opacity="0">session_end<set attributeName="opacity" to="1" begin="4.05s" fill="freeze"/></text>
+<text x="16" y="292" fill="#58a6ff" xml:space="preserve" opacity="0">$ blackreel diagnose session.bbx<set attributeName="opacity" to="1" begin="5.20s" fill="freeze"/></text>
+<text x="16" y="312" fill="#8b949e" xml:space="preserve" opacity="0">@6  The provider rate-limited a request and the agent kept going with a retry.<set attributeName="opacity" to="1" begin="5.45s" fill="freeze"/></text>
+<text x="16" y="332" fill="#58a6ff" xml:space="preserve" opacity="0">$ blackreel assert session.bbx rules.json<set attributeName="opacity" to="1" begin="6.60s" fill="freeze"/></text>
+<text x="16" y="352" fill="#f85149" xml:space="preserve" opacity="0">  FAIL  no_error  (1 error(s))<set attributeName="opacity" to="1" begin="6.85s" fill="freeze"/></text>
+<text x="16" y="372" fill="#3fb950" xml:space="preserve" opacity="0">  PASS  max_cost_usd 0.05  ($0.0028)<set attributeName="opacity" to="1" begin="7.10s" fill="freeze"/></text>
+<text x="16" y="392" fill="#f85149" xml:space="preserve" opacity="0">  FAIL  max_calls payments.refund 1  (2 call(s))<set attributeName="opacity" to="1" begin="7.35s" fill="freeze"/></text>
+<text x="16" y="412" fill="#3fb950" xml:space="preserve" opacity="0">  PASS  never_call orders.delete  (0 call(s))<set attributeName="opacity" to="1" begin="7.60s" fill="freeze"/></text>
+<text x="16" y="432" fill="#3fb950" xml:space="preserve" opacity="0">  PASS  response_matches /refund/  (2 response(s))<set attributeName="opacity" to="1" begin="7.85s" fill="freeze"/></text>
+<text x="16" y="452" fill="#8b949e" xml:space="preserve" opacity="0"><set attributeName="opacity" to="1" begin="8.10s" fill="freeze"/></text>
+<text x="16" y="472" fill="#8b949e" xml:space="preserve" opacity="0">2 rule(s) failed<set attributeName="opacity" to="1" begin="8.35s" fill="freeze"/></text>
+<text x="16" y="492" fill="#58a6ff" xml:space="preserve" opacity="0">$ blackreel shrink session.bbx --finding rate_limit<set attributeName="opacity" to="1" begin="9.50s" fill="freeze"/></text>
+<text x="16" y="512" fill="#8b949e" xml:space="preserve" opacity="0">Shrunk 11 events to 3. Wrote session.small.bbx.<set attributeName="opacity" to="1" begin="9.75s" fill="freeze"/></text>
+</svg>
