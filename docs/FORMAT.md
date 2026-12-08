@@ -17,8 +17,18 @@ A `.bbx` file is UTF-8 JSONL: one JSON object per line, in order.
 - `prompt`: `text`
 - `response`: `text`, optional `costUsd`, `tokensIn`, `tokensOut`, `model`
 - `tool_call`: `name`, `args`
-- `tool_result`: `name`, `result`
+- `tool_result`: `name`, `result`, optional `durationMs`
 - `error`: `message`, optional `stack`
 - `session_end`
 
 Unknown event types and fields must be ignored by readers, so the format can grow.
+
+## Validation
+
+A JSON Schema for one event is in [schema/bbx-event.schema.json](../schema/bbx-event.schema.json). Check a whole file (valid JSON on every line, `seq` counting up from 0, required fields present) with:
+
+```bash
+blackbox validate session.bbx
+```
+
+The command exits with code 2 and prints the line numbers of any problems.
