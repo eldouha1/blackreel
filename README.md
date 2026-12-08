@@ -86,6 +86,19 @@ blackreel diff before.bbx after.bbx
 
 Shows a side-by-side table (events, tool calls, errors, tokens, cost, duration) and then the steps that differ, with unchanged steps collapsed. `-` is only in the first file and `+` only in the second. Steps match on type and content; timestamps and durations are ignored. Exit code is 0 when the steps are the same and 1 when they differ, so you can use it in scripts. Try it on the two example files in `examples/`.
 
+## Test a change against a recording
+
+```bash
+export OPENAI_API_KEY=sk-...
+blackreel test session.bbx --target https://api.openai.com --model gpt-4o-mini
+blackreel test session.bbx --target https://api.openai.com --system-file new-prompt.txt --out new.bbx
+blackreel diff session.bbx new.bbx
+```
+
+Re-sends each model reply in a recording (with the recorded history before it) to an OpenAI-compatible API and compares the new answer with the recorded one. Use it after you change a system prompt (`--system-file`, or `--replace "old=>new"` for a quick edit), or a model, to see what changed. It exits with code 1 if any reply changed or a request failed, so it can run in CI. `--similar 0.8` accepts answers that share at least 80% of their words instead of requiring an exact match. `--out` writes the new run to a file for `blackreel diff`. The key is read from `$OPENAI_API_KEY` (change the name with `--api-key-env`) and is never written anywhere.
+
+Limits: it works on sessions recorded by the proxy. Steps where the model called a tool are skipped, because the tool definitions are not stored in the file. Each step is tested against the recorded history, so one change does not cascade into the next. It has only been tested against a fake server, not a live API.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
@@ -117,6 +130,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
 - [x] `blackreel diff` to compare two sessions
 - [ ] Web viewer (timeline, search)
+- [x] `blackreel test` to re-run recorded replies and flag changes
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackreel redact`)
 
