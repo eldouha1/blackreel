@@ -41,7 +41,12 @@ blackbox replay session.bbx --only tool_call,error   # filter event types
 blackbox replay session.bbx --follow                  # watch a live session
 blackbox summary session.bbx   # event counts, total cost, errors
 blackbox validate session.bbx  # check the file against the format
+blackbox redact session.bbx safe.bbx   # strip API keys and tokens before sharing
 ```
+
+## Sharing safely
+
+`blackbox redact in.bbx out.bbx` replaces common secrets (OpenAI, Anthropic, GitHub, AWS, Google, Slack keys, JWTs, Bearer tokens, private keys) with `[REDACTED:<type>]`. Add `--emails` to hide email addresses and `--rules rules.json` for your own patterns (`[{ "name": "customer", "pattern": "cust_[0-9]+" }]`). Redaction is pattern-based, so read the output before you share it.
 
 ## File format
 
@@ -57,7 +62,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [ ] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
 - [ ] Web viewer (timeline, diff, search)
 - [ ] Python SDK
-- [ ] Redaction rules for secrets before sharing a file
+- [x] Redaction of secrets before sharing a file (`blackbox redact`)
 
 ## Contributing
 
