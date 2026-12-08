@@ -2,7 +2,36 @@
 
 Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.
 
-> Status: early MVP (v0.3). The file format and the recorder API may change.
+```text
+$ blackreel replay session.bbx
+session_start
+USER      Customer says order #4821 arrived broken. Please refund them.
+AGENT     I'll look up the order first.  [$0.0009]
+TOOL ->  orders.lookup {"orderId":"4821"}
+TOOL <-  orders.lookup {"orderId":"4821","total":59.9,"status":"delivered","paid":true}  (182 ms)
+TOOL ->  payments.refund {"orderId":"4821","amount":59.9}
+ERROR     payments.refund: 429 rate limited, retry after 2s
+TOOL ->  payments.refund {"orderId":"4821","amount":59.9}
+TOOL <-  payments.refund {"refundId":"rf_9910","status":"pending"}  (931 ms)
+AGENT     Done. I refunded $59.90 for order #4821 (refund rf_9910). It takes 3 to 5 days to show up on the card.  [$0.0019]
+session_end
+$ blackreel diagnose session.bbx
+@6  The provider rate-limited a request and the agent kept going with a retry.
+$ blackreel assert session.bbx rules.json
+  FAIL  no_error  (1 error(s))
+  PASS  max_cost_usd 0.05  ($0.0028)
+  FAIL  max_calls payments.refund 1  (2 call(s))
+  PASS  never_call orders.delete  (0 call(s))
+  PASS  response_matches /refund/  (2 response(s))
+
+2 rule(s) failed
+$ blackreel shrink session.bbx --finding rate_limit
+Shrunk 11 events to 3. Wrote session.small.bbx.
+```
+
+_This is an example session made up for this README (a support bot refunding an order), not a recording of a real agent. The output is what blackreel really prints for that file (examples/session.bbx)._
+
+> Status: early MVP (v0.5). The file format and the recorder API may change.
 
 ## Why
 
@@ -163,6 +192,23 @@ BLACKREEL_KEY=... blackreel verify session.bbx --key-env BLACKREEL_KEY
 
 Chains the SHA-256 of every line so each value depends on all lines before it, and stores the final value next to the file. Without a key this is NOT a signature: it catches accidental or careless edits, but anyone who edits the file can also recompute the chain file. With a key (HMAC-SHA256) only someone who holds the key can produce a matching chain, but that is a shared secret, not a public-key signature, so whoever can verify can also forge. Keep the chain file somewhere the editor cannot reach if you rely on it.
 
+## Check a run against rules (CI)
+
+```bash
+blackreel assert session.bbx examples/rules.json     # exit 1 if any rule fails
+```
+
+`rules.json` is a list such as `{"rule":"no_error"}`, `{"rule":"max_cost_usd","value":0.5}`, `{"rule":"max_calls","tool":"payments.refund","value":1}`, `{"rule":"never_call","tool":"orders.delete"}`, `{"rule":"must_call","tool":"x"}`, `{"rule":"no_finding","code":"loop"}`, `{"rule":"response_matches","regex":"refund"}` (also `max_tokens_in`, `max_tokens_out`, `max_duration_s`, `max_calls` without a tool, `response_not_matches`). It prints PASS or FAIL for each rule per file and works on several files at once, so you can record an agent's test run and fail the build if it spends too much, calls a tool it should not, or errors. Rules look at the recording only.
+
+## Run your agent offline against a recording
+
+```bash
+blackreel mock session.bbx --port 8788        # then point your agent's base URL at http://127.0.0.1:8788
+curl -s localhost:8788/__blackreel/tool -d '{"name":"orders.lookup","args":{"orderId":"4821"}}'
+```
+
+Starts a local stand-in for the model API (OpenAI chat completions and Anthropic messages, with or without streaming). Each request gets the next recorded model reply, including its tool calls, so your agent code runs the same path with no network, no key and no cost. Recorded tool results are served at `POST /__blackreel/tool` by tool name and arguments (an exact argument match is preferred, and the response says whether it matched), for tools you want to stub in tests. Limits: it does not read the request, so it replays a run and is not a model; if your agent asks different things or more often than the recording, the replies will not fit (the 409 `mock_exhausted` error after the last reply, or `--loop` to start over). It works best with recordings made by the proxy, where tool calls and replies are stored in order. It has been tested with the project's own tests and a local curl, not against real SDKs.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
@@ -195,6 +241,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] `blackreel diff` to compare two sessions
 - [x] `blackreel export --html`: a single-file viewer with timeline, search and filters
 - [x] `blackreel test` to re-run recorded replies and flag changes
+- [x] `fork`, `--budget`, `diagnose`, `shrink`, `report`, `sign`, `assert`, `mock`
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackreel redact`)
 
