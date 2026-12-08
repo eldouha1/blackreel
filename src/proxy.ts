@@ -212,7 +212,7 @@ export function createProxy(opts: ProxyOptions): Server {
     } catch (err) {
       rec.error(err);
       if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "blackbox proxy: upstream request failed" } }));
+      res.end(JSON.stringify({ error: { message: "blackreel proxy: upstream request failed" } }));
     }
   });
   server.on("close", () => rec.close());
