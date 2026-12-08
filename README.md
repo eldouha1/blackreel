@@ -2,7 +2,7 @@
 
 Flight recorder for AI agents. Record every prompt, tool call, cost and error into one portable file, then replay the whole session anywhere.
 
-> Status: early MVP (v0.2). The file format and the recorder API may change.
+> Status: early MVP (v0.3). The file format and the recorder API may change.
 
 ## Why
 
@@ -99,6 +99,15 @@ Re-sends each model reply in a recording (with the recorded history before it) t
 
 Limits: it works on sessions recorded by the proxy. Steps where the model called a tool are skipped, because the tool definitions are not stored in the file. Each step is tested against the recorded history, so one change does not cascade into the next. It has only been tested against a fake server, not a live API.
 
+## Share a run as a web page
+
+```bash
+blackreel redact session.bbx safe.bbx
+blackreel export safe.bbx --html --out run.html
+```
+
+Writes one self-contained HTML file: a timeline of every step with search, type filters (prompt, response, tool call, tool result, error), token and cost totals, and long messages collapsed. It loads nothing from the network, so you can email it or attach it to a bug report. The page contains the whole recording, so run `redact` first if it came from a real session.
+
 ## How it compares
 
 Those tools are bigger platforms for teams. This one is a small local file format and CLI. Pick the one that fits.
@@ -108,7 +117,7 @@ Those tools are bigger platforms for teams. This one is a small local file forma
 | Needs a server or account | No, a local `.bbx` file | Hosted account; self-hosting is an Enterprise add-on | Cloud, or self-host | Cloud, or self-host | Self-host, or Arize cloud |
 | License | MIT | Closed | MIT (except `ee` folders) | Apache 2.0 | Elastic License 2.0 |
 | Dashboards, evals, team features | No | Yes | Yes | Yes | Yes |
-| Maturity | Early, v0.2 | Established | Established | Established | Established |
+| Maturity | Early, v0.3 | Established | Established | Established | Established |
 
 If you need a team dashboard, evals or long-term storage, use one of them. If you want to record one agent run, read it in a terminal and send the file to a teammate, this is for that. Details were checked against each project's own site and may change.
 
@@ -129,7 +138,7 @@ See [docs/FORMAT.md](docs/FORMAT.md). One JSON object per line. Every event has 
 - [x] Tests and CI
 - [x] Proxy mode: record OpenAI/Anthropic-compatible API calls with no code changes
 - [x] `blackreel diff` to compare two sessions
-- [ ] Web viewer (timeline, search)
+- [x] `blackreel export --html`: a single-file viewer with timeline, search and filters
 - [x] `blackreel test` to re-run recorded replies and flag changes
 - [ ] Python SDK
 - [x] Redaction of secrets before sharing a file (`blackreel redact`)
